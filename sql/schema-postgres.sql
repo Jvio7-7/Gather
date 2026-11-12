@@ -1,12 +1,26 @@
+-- Gather AWS PostgreSQL first-time initialization (from schema-postgres.sql)
+-- For a NEW EMPTY database only. Does NOT drop data.
+-- Run in psql; all table creations are one transaction.
+-- Do not use this script as an ongoing schema migration mechanism.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL search_path TO public;
+
+DO $$
+BEGIN
+  IF to_regclass('public.users') IS NOT NULL
+     OR to_regclass('public.events') IS NOT NULL
+     OR to_regclass('public.bookings') IS NOT NULL
+     OR to_regclass('public.payments') IS NOT NULL
+     OR to_regclass('public.notifications') IS NOT NULL THEN
+    RAISE EXCEPTION 'Gather tables already exist: refusing to reinitialize';
+  END IF;
+END;
+$$;
+
 -- UUIDs instead of SERIAL - two clouds writing independently would
 -- eventually generate the same auto-increment ID for different rows.
--- Drops tables first, meant to be re-run whenever the schema changes.
 
-DROP TABLE IF EXISTS payments;
-DROP TABLE IF EXISTS notifications;
-DROP TABLE IF EXISTS bookings;
-DROP TABLE IF EXISTS events;
-DROP TABLE IF EXISTS users;
 
 CREATE TABLE users (
   id UUID PRIMARY KEY,
@@ -69,3 +83,5 @@ CREATE TABLE notifications (
   created_at TIMESTAMP NOT NULL DEFAULT NOW(),
   origin_cloud VARCHAR(10) NOT NULL DEFAULT 'aws'
 );
+
+COMMIT;
