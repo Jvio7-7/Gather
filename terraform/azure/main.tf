@@ -17,7 +17,7 @@ terraform {
 
 provider "azurerm" {
   features {}
-  subscription_id = var.subscription_id
+  subscription_id                 = var.subscription_id
   resource_provider_registrations = "none"
 }
 
@@ -129,7 +129,7 @@ resource "azurerm_mssql_firewall_rule" "allow_azure_services" {
 }
 
 resource "azurerm_mssql_firewall_rule" "allow_my_ip" {
-  count = var.sql_admin_ip == "" ? 0 : 1
+  count            = var.sql_admin_ip == "" ? 0 : 1
   name             = "AllowMyIP"
   server_id        = azurerm_mssql_server.main.id
   start_ip_address = var.sql_admin_ip
