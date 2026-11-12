@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars and fill in your real value.
+# Same value as the aws and azure stacks - the auto-reconcile Lambda uses it
+# to call the reconcile endpoint.
+
+replication_secret = "your-64-char-hex-secret"
+
+# Phase 6 only: use YOUR new environment's verified hosts and custom-domain target.
+zone_name             = "your-owned-domain.example"
+aws_api_domain        = "your-api-id.execute-api.ap-southeast-1.amazonaws.com"
+aws_api_target        = "your-aws-api-custom-domain-target.example"
+azure_function_domain = "your-azure-function.azurewebsites.net"
+aws_frontend_domain   = "your-distribution.cloudfront.net"

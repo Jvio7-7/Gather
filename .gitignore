@@ -1,0 +1,39 @@
+# Dependencies and Next.js build outputs
+**/node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Local configuration / cloud secrets
+.env
+.env.*
+!.env.example
+**/terraform.tfvars
+**/*.auto.tfvars
+**/*.tfvars.json
+**/terraform.tfstate
+**/terraform.tfstate.*
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/crash.log
+**/crash.*.log
+**/.terraform/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Build artifacts
+lambda/*.zip
+terraform/global/reconcile-trigger.zip
+
+# Azure Functions secrets and generated files
+azure-functions/local.settings.json
+azure-functions/bin/
+azure-functions/obj/
+
+# Test output files created while running in a new environment
+evaluation/RPO/rpo-*.csv
+evaluation/RTO/four-cell-rto-*.csv
+evaluation/integration-test/integration-test-*.csv

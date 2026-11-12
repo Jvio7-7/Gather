@@ -1,0 +1,58 @@
+name: CI — tests, build, Terraform validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    name: Unit tests and Next.js build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix lambda/layer/nodejs --omit=dev
+      - run: npm run test:unit
+      - run: npx tsc --noEmit
+      - name: Build static frontend
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://example.invalid
+          NEXT_TELEMETRY_DISABLED: '1'
+
+  infrastructure:
+    name: Package Lambda and validate Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.13.5'
+      - run: npm ci --prefix lambda/layer/nodejs --omit=dev
+      - run: python scripts/package_lambda.py
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive terraform
+      - name: Validate all independent Terraform stacks (no cloud access)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for stack in terraform/aws terraform/azure terraform/frontend-aws terraform/frontend-azure terraform/global terraform/dns-azure; do
+            echo "==== ${stack} ===="
+            terraform -chdir="${stack}" init -backend=false -input=false
+            terraform -chdir="${stack}" validate -no-color
+          done

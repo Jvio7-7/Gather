@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and fill in real values.
+
+subscription_id     = "your-azure-subscription-id"
+sql_admin_password  = "your-sql-admin-password"
+azure_region = "southeastasia"
+aws_base_url = "https://your-api-id.execute-api.your-region.amazonaws.com"
+
+# must match the aws stack exactly - a token issued by one cloud is
+# validated by the other
+jwt_secret = "same-64-char-hex-value-as-the-aws-stack"
+
+# shared with the aws stack - guards the /replicate/* endpoints
+replication_secret = "your-64-char-hex-secret"
+
+# separate secret for the recovery-reconcile webhook
+recovery_secret = "your-64-char-hex-secret"
+
+# Required: AWS API hostname WITHOUT https:// (from terraform/aws output api_endpoint)
+aws_base_url_host = "your-api-id.execute-api.ap-southeast-1.amazonaws.com"
+
+# Optional: your current local public IP, only for the one-off SQL schema setup
+# sql_admin_ip = "203.0.113.10"
