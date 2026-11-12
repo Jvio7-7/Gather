@@ -636,6 +636,13 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
 
+  depends_on = [
+    aws_apigatewayv2_route.login,
+    aws_apigatewayv2_route.forgot_password,
+    aws_apigatewayv2_route.reset_password,
+    aws_apigatewayv2_route.register,
+  ]
+
   # Request throttling. The default applies to every route and is a ceiling on
   # overall traffic. The credential-handling routes get much tighter limits,
   # since those are the ones worth guessing against: a password-guessing run
