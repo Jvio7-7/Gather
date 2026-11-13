@@ -72,11 +72,16 @@ resource "aws_lambda_function" "create_event" {
   function_name    = "${var.project_name}-create-event"
   filename         = "${path.module}/../../lambda/events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/events.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -97,11 +102,16 @@ resource "aws_lambda_function" "book_event" {
   function_name    = "${var.project_name}-book-event"
   filename         = "${path.module}/../../lambda/bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/bookings.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -122,11 +132,16 @@ resource "aws_lambda_function" "list_events" {
   function_name    = "${var.project_name}-list-events"
   filename         = "${path.module}/../../lambda/list-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/list-events.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -144,11 +159,16 @@ resource "aws_lambda_function" "health" {
   function_name    = "${var.project_name}-health"
   filename         = "${path.module}/../../lambda/health.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/health.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 5
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 5
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -168,11 +188,16 @@ resource "aws_lambda_function" "replicate_events" {
   function_name    = "${var.project_name}-replicate-events"
   filename         = "${path.module}/../../lambda/replicate-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-events.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -191,11 +216,16 @@ resource "aws_lambda_function" "replicate_bookings" {
   function_name    = "${var.project_name}-replicate-bookings"
   filename         = "${path.module}/../../lambda/replicate-bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-bookings.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -214,11 +244,16 @@ resource "aws_lambda_function" "replicate_users" {
   function_name    = "${var.project_name}-replicate-users"
   filename         = "${path.module}/../../lambda/replicate-users.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-users.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -237,11 +272,16 @@ resource "aws_lambda_function" "reconcile" {
   function_name    = "${var.project_name}-reconcile"
   filename         = "${path.module}/../../lambda/reconcile.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/reconcile.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 60
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 60
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -263,11 +303,16 @@ resource "aws_lambda_function" "register" {
   function_name    = "${var.project_name}-register"
   filename         = "${path.module}/../../lambda/register.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/register.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -299,6 +344,10 @@ resource "aws_lambda_function" "login" {
     security_group_ids = local.lambda_vpc_sg
   }
 
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+
   environment {
     variables = {
       DATABASE_URL = "postgresql://${var.db_username}:${var.db_password}@${aws_db_instance.postgres.address}:5432/${var.db_name}"
@@ -311,11 +360,16 @@ resource "aws_lambda_function" "me" {
   function_name    = "${var.project_name}-me"
   filename         = "${path.module}/../../lambda/me.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/me.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -334,11 +388,16 @@ resource "aws_lambda_function" "forgot_password" {
   function_name    = "${var.project_name}-forgot-password"
   filename         = "${path.module}/../../lambda/forgot-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/forgot-password.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -356,11 +415,16 @@ resource "aws_lambda_function" "reset_password" {
   function_name    = "${var.project_name}-reset-password"
   filename         = "${path.module}/../../lambda/reset-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/reset-password.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -381,11 +445,16 @@ resource "aws_lambda_function" "update_profile" {
   function_name    = "${var.project_name}-update-profile"
   filename         = "${path.module}/../../lambda/update-profile.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/update-profile.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -406,11 +475,16 @@ resource "aws_lambda_function" "delete_account" {
   function_name    = "${var.project_name}-delete-account"
   filename         = "${path.module}/../../lambda/delete-account.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/delete-account.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -431,11 +505,16 @@ resource "aws_lambda_function" "change_password" {
   function_name    = "${var.project_name}-change-password"
   filename         = "${path.module}/../../lambda/change-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/change-password.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -456,11 +535,16 @@ resource "aws_lambda_function" "cancel_event" {
   function_name    = "${var.project_name}-cancel-event"
   filename         = "${path.module}/../../lambda/cancel-event.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/cancel-event.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -481,11 +565,16 @@ resource "aws_lambda_function" "cancel_booking" {
   function_name    = "${var.project_name}-cancel-booking"
   filename         = "${path.module}/../../lambda/cancel-booking.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/cancel-booking.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -506,11 +595,16 @@ resource "aws_lambda_function" "my_events" {
   function_name    = "${var.project_name}-my-events"
   filename         = "${path.module}/../../lambda/my-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/my-events.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -529,11 +623,16 @@ resource "aws_lambda_function" "my_bookings" {
   function_name    = "${var.project_name}-my-bookings"
   filename         = "${path.module}/../../lambda/my-bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/my-bookings.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -553,11 +652,16 @@ resource "aws_lambda_function" "payments" {
   function_name    = "${var.project_name}-payments"
   filename         = "${path.module}/../../lambda/payments.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/payments.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -577,11 +681,16 @@ resource "aws_lambda_function" "replicate_payments" {
   function_name    = "${var.project_name}-replicate-payments"
   filename         = "${path.module}/../../lambda/replicate-payments.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-payments.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets
@@ -601,11 +710,16 @@ resource "aws_lambda_function" "list_notifications" {
   function_name    = "${var.project_name}-list-notifications"
   filename         = "${path.module}/../../lambda/list-notifications.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/list-notifications.zip")
-  handler          = "index.handler"
-  runtime          = "nodejs22.x"
-  role             = aws_iam_role.lambda_exec.arn
-  layers           = [aws_lambda_layer_version.db_layer.arn]
-  timeout          = 10
+
+  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
+  lifecycle {
+    ignore_changes = [source_code_hash]
+  }
+  handler = "index.handler"
+  runtime = "nodejs22.x"
+  role    = aws_iam_role.lambda_exec.arn
+  layers  = [aws_lambda_layer_version.db_layer.arn]
+  timeout = 10
 
   vpc_config {
     subnet_ids         = local.lambda_vpc_subnets

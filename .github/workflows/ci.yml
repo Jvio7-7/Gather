@@ -1,9 +1,10 @@
-name: CI — tests, build, Terraform validation
+name: CI - test, build, Terraform validate, deploy
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,19 +12,25 @@ permissions:
 
 jobs:
   application:
-    name: Unit tests and Next.js build
-    runs-on: ubuntu-latest
+    name: Unit tests and frontend build
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
-      - run: npm ci --prefix lambda/layer/nodejs --omit=dev
-      - run: npm run test:unit
-      - run: npx tsc --noEmit
-      - name: Build static frontend
+      - name: Install app and Lambda test dependencies
+        run: |
+          npm ci --include=dev
+          npm ci --prefix lambda/layer/nodejs --omit=dev
+      - name: Run unit tests
+        run: npm run test:unit
+      - name: Typecheck
+        run: ./node_modules/.bin/tsc --noEmit
+      - name: Build Next.js static export
         run: npm run build
         env:
           NEXT_PUBLIC_API_BASE_URL: https://example.invalid
@@ -31,23 +38,37 @@ jobs:
 
   infrastructure:
     name: Package Lambda and validate Terraform
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+          package-manager-cache: false
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: '1.13.5'
-      - run: npm ci --prefix lambda/layer/nodejs --omit=dev
-      - run: python scripts/package_lambda.py
+      - name: Install package dependencies
+        run: |
+          npm ci --prefix lambda/layer/nodejs --omit=dev
+          npm ci --prefix azure-functions --omit=dev
+      - name: Verify JS syntax and build deterministic Lambda ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do node --check "$file"; done < <(find lambda azure-functions/src -type f -name '*.js' | sort)
+          python scripts/package_lambda.py
+          python scripts/deploy_aws_lambda.py --check
+          python scripts/check_gather_ownership.py
+          python scripts/validate_workflows.py
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive terraform
-      - name: Validate all independent Terraform stacks (no cloud access)
+      - name: Validate each independent stack without cloud credentials
         shell: bash
         run: |
           set -euo pipefail
@@ -59,13 +80,40 @@ jobs:
 
   deploy_aws_frontend:
     name: Deploy AWS frontend
-    needs:
-      - application
-      - infrastructure
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [application, infrastructure]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/cd-aws-frontend.yml
     secrets:
       AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+
+  deploy_aws_lambda:
+    name: Deploy AWS Lambda
+    needs: [application, infrastructure]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/cd-aws-lambda.yml
+    secrets:
+      AWS_LAMBDA_ROLE_TO_ASSUME: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
+
+  deploy_azure_functions:
+    name: Deploy Azure Functions (after Azure bootstrap)
+    needs: [application, infrastructure]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/cd-azure-functions.yml
+
+  deploy_azure_frontend:
+    name: Deploy Azure frontend (after Azure bootstrap)
+    needs: [application, infrastructure]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/cd-azure-frontend.yml

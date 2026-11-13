@@ -1,0 +1,188 @@
+warning: in the working copy of 'terraform/frontend-aws/main.tf', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/terraform/frontend-aws/main.tf b/terraform/frontend-aws/main.tf[m
+[1mindex 6c38f74..bdd2f1c 100644[m
+[1m--- a/terraform/frontend-aws/main.tf[m
+[1m+++ b/terraform/frontend-aws/main.tf[m
+[36m@@ -1,7 +1,13 @@[m
+ terraform {[m
+   required_providers {[m
+[31m-    aws    = { source = "hashicorp/aws", version = "~> 5.0" }[m
+[31m-    random = { source = "hashicorp/random", version = "~> 3.0" }[m
+[32m+[m[32m    aws = {[m
+[32m+[m[32m      source  = "hashicorp/aws"[m
+[32m+[m[32m      version = "~> 5.0"[m
+[32m+[m[32m    }[m
+[32m+[m[32m    random = {[m
+[32m+[m[32m      source  = "hashicorp/random"[m
+[32m+[m[32m      version = "~> 3.0"[m
+[32m+[m[32m    }[m
+   }[m
+ }[m
+ [m
+[36m@@ -15,82 +21,88 @@[m [mresource "random_string" "suffix" {[m
+   upper   = false[m
+ }[m
+ [m
+[31m-# using S3 website-hosting mode (not the private+OAC setup) since[m
+[31m-# next export makes a folder per route (out/login/index.html etc) and[m
+[31m-# this is what automatically resolves /login to /login/index.html[m
+[31m-[m
+[32m+[m[32m# Static Next.js export is stored in a private S3 bucket.[m
+[32m+[m[32m# End users only read it via CloudFront, which authenticates using OAC.[m
+ resource "aws_s3_bucket" "frontend" {[m
+   bucket = "${var.project_name}-frontend-${random_string.suffix.result}"[m
+ }[m
+ [m
+ resource "aws_s3_bucket_public_access_block" "frontend" {[m
+   bucket                  = aws_s3_bucket.frontend.id[m
+[31m-  block_public_acls       = false[m
+[31m-  block_public_policy     = false[m
+[31m-  ignore_public_acls      = false[m
+[31m-  restrict_public_buckets = false[m
+[32m+[m[32m  block_public_acls       = true[m
+[32m+[m[32m  block_public_policy     = true[m
+[32m+[m[32m  ignore_public_acls      = true[m
+[32m+[m[32m  restrict_public_buckets = true[m
+ }[m
+ [m
+[31m-resource "aws_s3_bucket_website_configuration" "frontend" {[m
+[32m+[m[32mresource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {[m
+   bucket = aws_s3_bucket.frontend.id[m
+[31m-[m
+[31m-  index_document {[m
+[31m-    suffix = "index.html"[m
+[31m-  }[m
+[31m-[m
+[31m-  error_document {[m
+[31m-    key = "404.html"[m
+[32m+[m[32m  rule {[m
+[32m+[m[32m    apply_server_side_encryption_by_default {[m
+[32m+[m[32m      sse_algorithm = "AES256"[m
+[32m+[m[32m    }[m
+   }[m
+ }[m
+ [m
+[31m-resource "aws_s3_bucket_policy" "frontend_public_read" {[m
+[31m-  bucket = aws_s3_bucket.frontend.id[m
+[31m-  policy = jsonencode({[m
+[31m-    Version = "2012-10-17"[m
+[31m-    Statement = [{[m
+[31m-      Sid       = "PublicReadGetObject"[m
+[31m-      Effect    = "Allow"[m
+[31m-      Principal = "*"[m
+[31m-      Action    = "s3:GetObject"[m
+[31m-      Resource  = "${aws_s3_bucket.frontend.arn}/*"[m
+[31m-    }][m
+[31m-  })[m
+[31m-  depends_on = [aws_s3_bucket_public_access_block.frontend][m
+[32m+[m[32mresource "aws_cloudfront_origin_access_control" "frontend" {[m
+[32m+[m[32m  name                              = "${var.project_name}-frontend-oac-${random_string.suffix.result}"[m
+[32m+[m[32m  description                       = "Allow CloudFront to read the private Gather frontend bucket"[m
+[32m+[m[32m  origin_access_control_origin_type = "s3"[m
+[32m+[m[32m  signing_behavior                  = "always"[m
+[32m+[m[32m  signing_protocol                  = "sigv4"[m
+ }[m
+ [m
+[31m-# CloudFront is just here for HTTPS - S3 website endpoints are HTTP only[m
+[32m+[m[32m# Next.js static export uses trailingSlash=true, e.g. /login/index.html.[m
+[32m+[m[32m# A private S3 REST origin does NOT perform the S3 website index rewrite.[m
+[32m+[m[32m# Rewrite /login and /login/ to /login/index.html at the CloudFront edge.[m
+[32m+[m[32mresource "aws_cloudfront_function" "rewrite_index" {[m
+[32m+[m[32m  name    = "${var.project_name}-frontend-index-${random_string.suffix.result}"[m
+[32m+[m[32m  runtime = "cloudfront-js-1.0"[m
+[32m+[m[32m  comment = "Rewrite directory-style paths for Next.js static export"[m
+[32m+[m[32m  publish = true[m
+[32m+[m[32m  code    = <<-JS[m
+[32m+[m[32m    function handler(event) {[m
+[32m+[m[32m      var request = event.request;[m
+[32m+[m[32m      var uri = request.uri;[m
+[32m+[m[32m      if (uri === '/' || uri.charAt(uri.length - 1) === '/') {[m
+[32m+[m[32m        request.uri = uri + 'index.html';[m
+[32m+[m[32m      } else {[m
+[32m+[m[32m        var lastSegment = uri.substring(uri.lastIndexOf('/') + 1);[m
+[32m+[m[32m        if (lastSegment.indexOf('.') === -1) {[m
+[32m+[m[32m          request.uri = uri + '/index.html';[m
+[32m+[m[32m        }[m
+[32m+[m[32m      }[m
+[32m+[m[32m      return request;[m
+[32m+[m[32m    }[m
+[32m+[m[32m  JS[m
+[32m+[m[32m}[m
+ [m
+ resource "aws_cloudfront_distribution" "frontend" {[m
+   enabled             = true[m
+   default_root_object = "index.html"[m
+[31m-  comment             = "${var.project_name} frontend (AWS)"[m
+[32m+[m[32m  comment             = "${var.project_name} frontend (AWS, private S3 + OAC)"[m
+ [m
+[31m-  # Initially use the CloudFront default domain; add a validated custom domain later.[m
+[32m+[m[32m  # Use the default *.cloudfront.net domain until an ACM certificate exists.[m
+   aliases = var.custom_domain == "" ? [] : [var.custom_domain][m
+ [m
+   origin {[m
+[31m-    domain_name = aws_s3_bucket_website_configuration.frontend.website_endpoint[m
+[31m-    origin_id   = "s3-website"[m
+[31m-[m
+[31m-    custom_origin_config {[m
+[31m-      http_port              = 80[m
+[31m-      https_port             = 443[m
+[31m-      origin_protocol_policy = "http-only"[m
+[31m-      origin_ssl_protocols   = ["TLSv1.2"][m
+[31m-    }[m
+[32m+[m[32m    domain_name              = aws_s3_bucket.frontend.bucket_regional_domain_name[m
+[32m+[m[32m    origin_id                = "s3-private"[m
+[32m+[m[32m    origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id[m
+   }[m
+ [m
+   default_cache_behavior {[m
+     allowed_methods        = ["GET", "HEAD"][m
+     cached_methods         = ["GET", "HEAD"][m
+[31m-    target_origin_id       = "s3-website"[m
+[32m+[m[32m    target_origin_id       = "s3-private"[m
+     viewer_protocol_policy = "redirect-to-https"[m
+[32m+[m[32m    compress               = true[m
+[32m+[m[32m    # AWS managed CachingOptimized policy for static assets.[m
+[32m+[m[32m    cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"[m
+ [m
+[31m-    forwarded_values {[m
+[31m-      query_string = false[m
+[31m-      cookies {[m
+[31m-        forward = "none"[m
+[31m-      }[m
+[32m+[m[32m    function_association {[m
+[32m+[m[32m      event_type   = "viewer-request"[m
+[32m+[m[32m      function_arn = aws_cloudfront_function.rewrite_index.arn[m
+     }[m
+   }[m
+ [m
+[36m@@ -107,3 +119,30 @@[m [mresource "aws_cloudfront_distribution" "frontend" {[m
+     minimum_protocol_version       = var.custom_domain == "" ? "TLSv1" : "TLSv1.2_2021"[m
+   }[m
+ }[m
+[32m+[m
+[32m+[m[32m# Only this exact CloudFront distribution may read objects from the S3 bucket.[m
+[32m+[m[32mdata "aws_iam_policy_document" "frontend_cloudfront_read" {[m
+[32m+[m[32m  statement {[m
+[32m+[m[32m    sid       = "AllowCloudFrontRead"[m
+[32m+[m[32m    actions   = ["s3:GetObject"][m
+[32m+[m[32m    resources = ["${aws_s3_bucket.frontend.arn}/*"][m
+[32m+[m
+[32m+[m[32m    principals {[m
+[32m+[m[32m      type        = "Service"[m
+[32m+[m[32m      identifiers = ["cloudfront.amazonaws.com"][m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    condition {[m
+[32m+[m[32m      test     = "StringEquals"[m
+[32m+[m[32m      variable = "AWS:SourceArn"[m
+[32m+[m[32m      values   = [aws_cloudfront_distribution.frontend.arn][m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mresource "aws_s3_bucket_policy" "frontend_cloudfront_read" {[m
+[32m+[m[32m  bucket = aws_s3_bucket.frontend.id[m
+[32m+[m[32m  policy = data.aws_iam_policy_document.frontend_cloudfront_read.json[m
+[32m+[m
+[32m+[m[32m  depends_on = [aws_s3_bucket_public_access_block.frontend][m
+[32m+[m[32m}[m

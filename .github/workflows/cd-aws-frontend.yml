@@ -1,4 +1,4 @@
-name: CD — deploy AWS frontend
+name: CD - AWS frontend
 
 on:
   workflow_dispatch:
@@ -17,16 +17,18 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build and deploy static site to S3 + CloudFront
+    name: Build and deploy S3 / CloudFront
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
-      - name: Check required environment configuration
+      - name: Verify deployment configuration
         shell: bash
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
@@ -37,27 +39,33 @@ jobs:
         run: |
           set -euo pipefail
           for key in API_BASE_URL AWS_REGION AWS_S3_BUCKET AWS_CLOUDFRONT_DISTRIBUTION_ID AWS_ROLE_TO_ASSUME; do
-            if [[ -z "${!key}" ]]; then echo "Missing GitHub Environment value: $key"; exit 1; fi
+            [[ -n "${!key}" ]] || { echo "Missing GitHub variable/secret: ${key}"; exit 1; }
           done
-          [[ "$API_BASE_URL" == https://* ]] || { echo 'API_BASE_URL must be HTTPS'; exit 1; }
-      - run: npm ci
-      - name: Build Next.js static export
+          [[ "$API_BASE_URL" == https://* ]] || { echo "API_BASE_URL must use HTTPS"; exit 1; }
+      - run: npm ci --include=dev
+      - name: Build production site
         run: npm run build
         env:
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
           NEXT_TELEMETRY_DISABLED: '1'
-      - name: Assume AWS deploy role via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Authenticate to AWS with OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Upload static files
+      - name: Upload static site to private S3 bucket
         shell: bash
         env:
-          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
-        run: aws s3 sync out/ "s3://${AWS_S3_BUCKET}/" --delete
+          S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          test -f out/index.html
+          aws s3 sync out/ "s3://${S3_BUCKET}/" --delete --no-progress
       - name: Invalidate CloudFront cache
         shell: bash
         env:
-          AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
-        run: aws cloudfront create-invalidation --distribution-id "$AWS_CLOUDFRONT_DISTRIBUTION_ID" --paths '/*'
+          DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' --output json > /dev/null
+          echo "AWS frontend S3 sync complete; CloudFront invalidation requested." >> "$GITHUB_STEP_SUMMARY"
