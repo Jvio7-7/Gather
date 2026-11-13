@@ -1,6 +1,7 @@
-name: CD - deploy AWS Lambda
+name: CD - AWS Lambda
 
 on:
+  workflow_dispatch:
   workflow_call:
     secrets:
       AWS_LAMBDA_ROLE_TO_ASSUME:
@@ -16,52 +17,50 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy only changed Lambda packages
+    name: Deploy only changed Lambda ZIPs
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           package-manager-cache: false
-
-      - name: Check deployment configuration
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Verify AWS deployment settings
         shell: bash
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
-          ROLE_ARN: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
+          AWS_ROLE: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          [[ -n "$AWS_REGION" ]] || { echo "Missing AWS_REGION variable"; exit 1; }
-          [[ -n "$ROLE_ARN" ]] || { echo "Missing AWS_LAMBDA_ROLE_TO_ASSUME secret"; exit 1; }
-          [[ "$API_BASE_URL" == https://* ]] || { echo "Missing/invalid API_BASE_URL variable"; exit 1; }
-
-      - name: Package Lambda functions (same packaging as Terraform)
+          [[ -n "$AWS_REGION" ]] || { echo 'Missing AWS_REGION variable'; exit 1; }
+          [[ -n "$AWS_ROLE" ]] || { echo 'Missing AWS_LAMBDA_ROLE_TO_ASSUME secret'; exit 1; }
+          [[ "$API_BASE_URL" == https://* ]] || { echo 'Missing or invalid API_BASE_URL'; exit 1; }
+      - name: Build deterministic Lambda ZIP packages
         shell: bash
         run: |
           set -euo pipefail
           npm ci --prefix lambda/layer/nodejs --omit=dev
-          python3 scripts/package_lambda.py
-          python3 scripts/deploy_aws_lambda.py --check
-
-      - name: Assume AWS deploy role via OIDC
+          python scripts/package_lambda.py
+          python scripts/deploy_aws_lambda.py --check
+      - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
           aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Deploy changed function packages
-        shell: bash
-        run: python3 scripts/deploy_aws_lambda.py --deploy
-
-      - name: Smoke test AWS API
+      - name: Update changed Lambda functions
+        run: python scripts/deploy_aws_lambda.py --deploy
+      - name: Smoke test API /health
         shell: bash
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 4 --retry-delay 3 "${API_BASE_URL%/}/health"
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 --max-time 20 "${API_BASE_URL%/}/health"
+          echo 'AWS Lambda deployment and /health verification completed.' >> "$GITHUB_STEP_SUMMARY"

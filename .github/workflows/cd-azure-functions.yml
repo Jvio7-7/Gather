@@ -1,0 +1,66 @@
+name: CD - Azure Functions
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gather-azure-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy Azure Functions
+    if: github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check Azure deployment settings
+        shell: bash
+        env:
+          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
+          AZ_TENANT: ${{ secrets.AZURE_TENANT_ID }}
+          AZ_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          APP_NAME: ${{ vars.AZURE_FUNCTION_APP_NAME }}
+        run: |
+          set -euo pipefail
+          for key in AZ_CLIENT AZ_TENANT AZ_SUB APP_NAME; do
+            [[ -n "${!key}" ]] || { echo "Missing Azure setting: $key"; exit 1; }
+          done
+      - name: Install runtime dependencies
+        run: npm ci --prefix azure-functions --omit=dev
+      - name: Validate Node source
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do node --check "$file"; done < <(find azure-functions/src -type f -name '*.js' | sort)
+      - name: Azure OIDC login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish Functions application
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ vars.AZURE_FUNCTION_APP_NAME }}
+          package: ./azure-functions
+      - name: Smoke test (only after SQL schema initialization)
+        if: vars.GATHER_ENABLE_AZURE_SMOKE == 'true'
+        shell: bash
+        env:
+          AZURE_API_BASE_URL: ${{ vars.AZURE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          [[ "$AZURE_API_BASE_URL" == https://* ]] || { echo 'Missing AZURE_API_BASE_URL'; exit 1; }
+          curl --fail --silent --show-error --retry 4 --retry-delay 5 --max-time 30 "${AZURE_API_BASE_URL%/}/health"

@@ -37,3 +37,8 @@ azure-functions/obj/
 evaluation/RPO/rpo-*.csv
 evaluation/RTO/four-cell-rto-*.csv
 evaluation/integration-test/integration-test-*.csv
+
+# Gather CI/CD local plan artifacts (contain sensitive state)
+**/plan.private.json
+**/deploy.tfplan.json
+**/*.tfplan.json

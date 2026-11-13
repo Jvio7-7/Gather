@@ -77,3 +77,12 @@ terraform fmt -recursive terraform
 ## Safety
 
 No `terraform.tfstate`, populated `terraform.tfvars`, `.env.local`, ZIP builds or credentials are intended for version control. Treat any values shared in earlier copies as potentially compromised and rotate them before reusing an old account. Never apply SQL schema files against a database containing data you want to keep.
+
+
+## CI/CD (AWS complete, Azure staged)
+
+<!-- Gather unified CI/CD 2026 -->
+
+Pull Requests run tests, builds and Terraform validation. On successful `main` builds, GitHub Actions deploys the AWS static frontend to S3/CloudFront and changed AWS Lambda code packages. Azure Functions / static frontend workflows are provided but remain disabled until Azure is provisioned and configured. Terraform Plan/Apply uses a separate manually triggered workflow, with destructive actions blocked by default.
+
+See [Gather CI/CD configuration and setup](docs/cicd-complete-ko.md) for required settings, limitations and rollback procedures.

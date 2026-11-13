@@ -1,0 +1,63 @@
+name: CD - Azure frontend
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gather-azure-frontend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and upload Azure static frontend
+    if: github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Validate Azure frontend settings
+        shell: bash
+        env:
+          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
+          AZ_TENANT: ${{ secrets.AZURE_TENANT_ID }}
+          AZ_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          STORAGE_NAME: ${{ vars.AZURE_FRONTEND_STORAGE_ACCOUNT }}
+          AZ_API: ${{ vars.AZURE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          for key in AZ_CLIENT AZ_TENANT AZ_SUB STORAGE_NAME AZ_API; do
+            [[ -n "${!key}" ]] || { echo "Missing Azure setting: $key"; exit 1; }
+          done
+          [[ "$AZ_API" == https://* ]] || { echo 'AZURE_API_BASE_URL must be HTTPS'; exit 1; }
+      - name: Build static frontend
+        run: |
+          npm ci --include=dev
+          npm run build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.AZURE_API_BASE_URL }}
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Azure OIDC login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Upload static site to Azure Storage
+        shell: bash
+        env:
+          STORAGE_NAME: ${{ vars.AZURE_FRONTEND_STORAGE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -f out/index.html
+          az storage blob upload-batch --account-name "$STORAGE_NAME" --destination '$web' --source out --overwrite true --auth-mode login --only-show-errors
+          echo 'Azure static website upload completed.' >> "$GITHUB_STEP_SUMMARY"

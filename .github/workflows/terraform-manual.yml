@@ -1,0 +1,177 @@
+name: IaC - Terraform plan / reviewed apply (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: One independent Terraform state
+        required: true
+        type: choice
+        options: [aws, frontend-aws, azure, frontend-azure, global, dns-azure]
+      operation:
+        description: Plan only or apply in the same explicitly requested run
+        required: true
+        type: choice
+        options: [plan, apply]
+        default: plan
+      confirm:
+        description: For apply, type exactly APPLY-<stack> (example APPLY-frontend-aws)
+        required: false
+        type: string
+      allow_destructive:
+        description: Permit deletes/replacements (high risk; normally false)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gather-terraform-${{ inputs.stack }}
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: ${{ inputs.operation }} - ${{ inputs.stack }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      ARM_USE_OIDC: 'true'
+      ARM_USE_AZUREAD: 'true'
+      ARM_CLIENT_ID: ${{ secrets.AZURE_TERRAFORM_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.13.5'
+          terraform_wrapper: false
+      - name: Check manual approval and optional DNS safeguard
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+          OPERATION: ${{ inputs.operation }}
+          CONFIRM: ${{ inputs.confirm }}
+          ENABLE_DNS: ${{ vars.GATHER_ENABLE_DNS_STACKS }}
+        run: |
+          set -euo pipefail
+          if [[ "$OPERATION" == apply && "$CONFIRM" != "APPLY-${STACK}" ]]; then
+            echo "For apply, type exactly APPLY-${STACK}"; exit 1
+          fi
+          if [[ "$STACK" == global || "$STACK" == dns-azure ]]; then
+            [[ "$ENABLE_DNS" == true ]] || { echo 'DNS stacks disabled; configure real domain/certificates, then enable GATHER_ENABLE_DNS_STACKS'; exit 1; }
+          fi
+      - name: Authenticate to AWS (AWS stacks only)
+        if: inputs.stack == 'aws' || inputs.stack == 'frontend-aws' || inputs.stack == 'global'
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Authenticate to Azure (Azure stacks only)
+        if: inputs.stack == 'azure' || inputs.stack == 'frontend-azure' || inputs.stack == 'dns-azure'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_TERRAFORM_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Create Lambda ZIPs for the AWS infrastructure stack
+        if: inputs.stack == 'aws'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix lambda/layer/nodejs --omit=dev
+          python scripts/package_lambda.py
+      - name: Select stack Terraform variables (never print secrets)
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+          AWS_TFVARS: ${{ secrets.AWS_TF_VARS_JSON }}
+          AWS_FRONTEND_TFVARS: ${{ secrets.AWS_FRONTEND_TF_VARS_JSON }}
+          AWS_GLOBAL_TFVARS: ${{ secrets.AWS_GLOBAL_TF_VARS_JSON }}
+          AZURE_TFVARS: ${{ secrets.AZURE_TF_VARS_JSON }}
+          AZURE_FRONTEND_TFVARS: ${{ secrets.AZURE_FRONTEND_TF_VARS_JSON }}
+          AZURE_DNS_TFVARS: ${{ secrets.AZURE_DNS_TF_VARS_JSON }}
+        run: |
+          set -euo pipefail
+          case "$STACK" in
+            aws) VALUE="$AWS_TFVARS" ;;
+            frontend-aws) VALUE="$AWS_FRONTEND_TFVARS" ;;
+            global) VALUE="$AWS_GLOBAL_TFVARS" ;;
+            azure) VALUE="$AZURE_TFVARS" ;;
+            frontend-azure) VALUE="$AZURE_FRONTEND_TFVARS" ;;
+            dns-azure) VALUE="$AZURE_DNS_TFVARS" ;;
+            *) echo 'Invalid stack'; exit 1 ;;
+          esac
+          [[ -n "$VALUE" ]] || { echo "Missing TF vars JSON for $STACK. See docs/cicd-complete-ko.md"; exit 1; }
+          printf '%s' "$VALUE" > "terraform/${STACK}/ci.auto.tfvars.json"
+          chmod 600 "terraform/${STACK}/ci.auto.tfvars.json"
+          python -m json.tool "terraform/${STACK}/ci.auto.tfvars.json" >/dev/null
+      - name: Connect remote Terraform state
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+          AWS_STATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET }}
+          AZURE_STATE_RG: ${{ vars.AZURE_TFSTATE_RESOURCE_GROUP }}
+          AZURE_STATE_ACCOUNT: ${{ vars.AZURE_TFSTATE_STORAGE_ACCOUNT }}
+          AZURE_STATE_CONTAINER: ${{ vars.AZURE_TFSTATE_CONTAINER }}
+        run: |
+          set -euo pipefail
+          TARGET="terraform/${STACK}"
+          if [[ "$STACK" == aws || "$STACK" == frontend-aws || "$STACK" == global ]]; then
+            [[ -n "$AWS_STATE_BUCKET" ]] || { echo 'Missing AWS_TFSTATE_BUCKET'; exit 1; }
+            terraform -chdir="$TARGET" init -input=false -reconfigure -backend-config="bucket=${AWS_STATE_BUCKET}"
+          else
+            for key in AZURE_STATE_RG AZURE_STATE_ACCOUNT AZURE_STATE_CONTAINER; do
+              [[ -n "${!key}" ]] || { echo "Missing ${key}"; exit 1; }
+            done
+            terraform -chdir="$TARGET" init -input=false -reconfigure \
+              -backend-config="resource_group_name=${AZURE_STATE_RG}" \
+              -backend-config="storage_account_name=${AZURE_STATE_ACCOUNT}" \
+              -backend-config="container_name=${AZURE_STATE_CONTAINER}" \
+              -backend-config="key=gather/${STACK}/terraform.tfstate" \
+              -backend-config="use_azuread_auth=true" -backend-config="use_oidc=true"
+          fi
+      - name: Validate and create a fresh plan
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          terraform -chdir="terraform/${STACK}" validate -no-color
+          terraform -chdir="terraform/${STACK}" plan -input=false -lock-timeout=5m -out=deploy.tfplan -no-color
+          terraform -chdir="terraform/${STACK}" show -json deploy.tfplan > "terraform/${STACK}/plan.private.json"
+      - name: Summarize plan and block destructive changes by default
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          FLAGS=()
+          if [[ "$ALLOW_DESTRUCTIVE" == true ]]; then FLAGS+=(--allow-destructive); fi
+          python scripts/terraform_plan_guard.py "terraform/${STACK}/plan.private.json" "${FLAGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Operation requested: ${OPERATION}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Apply the exact plan (manual confirmation required)
+        if: inputs.operation == 'apply'
+        shell: bash
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          terraform -chdir="terraform/${STACK}" apply -input=false -lock-timeout=5m deploy.tfplan
+          echo "Applied ${STACK}; check outputs and service health manually." >> "$GITHUB_STEP_SUMMARY"
