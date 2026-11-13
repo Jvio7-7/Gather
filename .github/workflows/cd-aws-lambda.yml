@@ -1,0 +1,67 @@
+name: CD - deploy AWS Lambda
+
+on:
+  workflow_call:
+    secrets:
+      AWS_LAMBDA_ROLE_TO_ASSUME:
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gather-aws-lambda
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy only changed Lambda packages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Check deployment configuration
+        shell: bash
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ROLE_ARN: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          [[ -n "$AWS_REGION" ]] || { echo "Missing AWS_REGION variable"; exit 1; }
+          [[ -n "$ROLE_ARN" ]] || { echo "Missing AWS_LAMBDA_ROLE_TO_ASSUME secret"; exit 1; }
+          [[ "$API_BASE_URL" == https://* ]] || { echo "Missing/invalid API_BASE_URL variable"; exit 1; }
+
+      - name: Package Lambda functions (same packaging as Terraform)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix lambda/layer/nodejs --omit=dev
+          python3 scripts/package_lambda.py
+          python3 scripts/deploy_aws_lambda.py --check
+
+      - name: Assume AWS deploy role via OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy changed function packages
+        shell: bash
+        run: python3 scripts/deploy_aws_lambda.py --deploy
+
+      - name: Smoke test AWS API
+        shell: bash
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 "${API_BASE_URL%/}/health"
