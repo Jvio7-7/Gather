@@ -1,0 +1,6 @@
+# Exclude local dependencies; the Flex deployment action does an Oryx remote build.
+node_modules/
+local.settings.json
+.git/
+.vscode/
+*.log

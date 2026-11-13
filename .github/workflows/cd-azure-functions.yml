@@ -37,8 +37,6 @@ jobs:
           for key in AZ_CLIENT AZ_TENANT AZ_SUB APP_NAME; do
             [[ -n "${!key}" ]] || { echo "Missing Azure setting: $key"; exit 1; }
           done
-      - name: Install runtime dependencies
-        run: npm ci --prefix azure-functions --omit=dev
       - name: Validate Node source
         shell: bash
         run: |
@@ -55,6 +53,8 @@ jobs:
         with:
           app-name: ${{ vars.AZURE_FUNCTION_APP_NAME }}
           package: ./azure-functions
+          sku: flexconsumption
+          remote-build: true
       - name: Smoke test (only after SQL schema initialization)
         if: vars.GATHER_ENABLE_AZURE_SMOKE == 'true'
         shell: bash

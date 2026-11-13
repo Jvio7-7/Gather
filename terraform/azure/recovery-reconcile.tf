@@ -49,7 +49,7 @@ resource "azurerm_monitor_action_group" "recovery" {
 
   webhook_receiver {
     name        = "recovery-reconcile"
-    service_uri = "https://${azurerm_linux_function_app.main.default_hostname}/internal/recovery-reconcile?key=${var.recovery_secret}"
+    service_uri = "https://${azurerm_function_app_flex_consumption.main.default_hostname}/internal/recovery-reconcile?key=${var.recovery_secret}"
   }
 }
 
