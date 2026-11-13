@@ -1,7 +1,11 @@
-name: CD — deploy AWS frontend (manual, protected)
+name: CD — deploy AWS frontend
 
 on:
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      AWS_ROLE_TO_ASSUME:
+        required: true
 
 permissions:
   contents: read
