@@ -48,53 +48,60 @@ resource "time_sleep" "wait_storage" {
   create_duration = "30s"
 }
 
-# Y1 = consumption plan, pay per execution like Lambda
+# FC1 = Flex Consumption plan, scales to zero by default
 
 resource "azurerm_service_plan" "main" {
   name                = "${var.project_name}-plan"
   resource_group_name = azurerm_resource_group.main.name
   location            = azurerm_resource_group.main.location
   os_type             = "Linux"
-  sku_name            = "Y1"
+  sku_name            = "FC1"
 }
 
-resource "azurerm_linux_function_app" "main" {
-  name                       = "${var.project_name}-func-${random_string.suffix.result}"
-  resource_group_name        = azurerm_resource_group.main.name
-  location                   = azurerm_resource_group.main.location
-  service_plan_id            = azurerm_service_plan.main.id
-  storage_account_name       = azurerm_storage_account.main.name
-  storage_account_access_key = azurerm_storage_account.main.primary_access_key
-  depends_on                 = [time_sleep.wait_storage]
+# Flex Consumption uses a private Blob container for its package deployments.
+resource "azurerm_storage_container" "function_deployments" {
+  name                  = "function-deployments"
+  storage_account_id    = azurerm_storage_account.main.id
+  container_access_type = "private"
+  depends_on            = [time_sleep.wait_storage]
+}
+
+# Azure Functions Flex Consumption (FC1), Node.js 22.
+# Existing Azure SQL, Resource Group, Storage Account and remote state remain intact.
+resource "azurerm_function_app_flex_consumption" "main" {
+  name                = "${var.project_name}-func-${random_string.suffix.result}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  service_plan_id     = azurerm_service_plan.main.id
+
+  storage_container_type      = "blobContainer"
+  storage_container_endpoint  = "${azurerm_storage_account.main.primary_blob_endpoint}${azurerm_storage_container.function_deployments.name}"
+  storage_authentication_type = "StorageAccountConnectionString"
+  storage_access_key          = azurerm_storage_account.main.primary_access_key
+
+  runtime_name           = "node"
+  runtime_version        = "22"
+  instance_memory_in_mb  = 2048
+  maximum_instance_count = 50
 
   site_config {
-    application_stack {
-      node_version = "22"
-    }
+    application_insights_connection_string = azurerm_application_insights.monitor.connection_string
     cors {
-      allowed_origins = ["*"]
+      allowed_origins = ["*"] # Matches current Gather dev config; restrict before public production use.
     }
   }
 
   app_settings = {
-    FUNCTIONS_WORKER_RUNTIME = "node"
-    DB_SERVER                = azurerm_mssql_server.main.fully_qualified_domain_name
-    DB_NAME                  = azurerm_mssql_database.main.name
-    DB_USER                  = var.sql_admin_username
-    DB_PASSWORD              = var.sql_admin_password
-    AWS_BASE_URL             = var.aws_base_url
-    JWT_SECRET               = var.jwt_secret
-    REPLICATION_SECRET       = var.replication_secret
-    RECOVERY_SECRET          = var.recovery_secret
-  }
-  lifecycle {
-    ignore_changes = [
-      app_settings["WEBSITE_RUN_FROM_PACKAGE"],
-      app_settings["WEBSITE_MOUNT_ENABLED"],
-    ]
+    DB_SERVER          = azurerm_mssql_server.main.fully_qualified_domain_name
+    DB_NAME            = azurerm_mssql_database.main.name
+    DB_USER            = var.sql_admin_username
+    DB_PASSWORD        = var.sql_admin_password
+    AWS_BASE_URL       = var.aws_base_url
+    JWT_SECRET         = var.jwt_secret
+    REPLICATION_SECRET = var.replication_secret
+    RECOVERY_SECRET    = var.recovery_secret
   }
 }
-
 
 resource "azurerm_mssql_server" "main" {
   name                         = "${var.project_name}-sql-${random_string.suffix.result}"
@@ -119,7 +126,7 @@ resource "azurerm_mssql_database" "main" {
 }
 
 # lets the Function App reach the SQL server (no fixed outbound IP
-# on consumption plan, so can't whitelist a specific address)
+# on the default serverless configuration, no fixed outbound IP is assumed)
 resource "azurerm_mssql_firewall_rule" "allow_azure_services" {
   name             = "AllowAzureServices"
   server_id        = azurerm_mssql_server.main.id

@@ -1,11 +1,11 @@
 output "function_app_name" {
   description = "Name of the deployed Function App (needed for func azure functionapp publish)"
-  value       = azurerm_linux_function_app.main.name
+  value       = azurerm_function_app_flex_consumption.main.name
 }
 
 output "function_app_url" {
   description = "Base URL for the deployed Function App"
-  value       = "https://${azurerm_linux_function_app.main.default_hostname}"
+  value       = "https://${azurerm_function_app_flex_consumption.main.default_hostname}"
 }
 
 output "sql_server_fqdn" {
