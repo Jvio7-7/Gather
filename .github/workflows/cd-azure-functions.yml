@@ -27,7 +27,7 @@ jobs:
     env:
       APP_NAME: ${{ vars.AZURE_FUNCTION_APP_NAME }}
       RESOURCE_GROUP: gather-rg
-      PACKAGE_ZIP: ${{ runner.temp }}/gather-azure-functions.zip
+      PACKAGE_ZIP: ${{ github.workspace }}/gather-azure-functions.zip
     steps:
       - name: Checkout Gather
         uses: actions/checkout@v7
@@ -102,7 +102,7 @@ jobs:
         uses: Azure/functions-action@v1
         with:
           app-name: ${{ vars.AZURE_FUNCTION_APP_NAME }}
-          package: ${{ runner.temp }}/gather-azure-functions.zip
+          package: ${{ env.PACKAGE_ZIP }}
           remote-build: false
 
       - name: Verify 24 functions have registered
