@@ -1,8 +1,15 @@
-name: CD - Azure Functions
+name: CD - Azure Functions (Flex)
 
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      AZURE_CLIENT_ID:
+        required: true
+      AZURE_TENANT_ID:
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        required: true
 
 permissions:
   contents: read
@@ -14,53 +21,112 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build and deploy Azure Functions
-    if: github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    name: Package on Linux, deploy, and verify Azure Functions
+    if: github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_FUNCTIONS_CD == 'true'
     runs-on: ubuntu-24.04
+    env:
+      APP_NAME: ${{ vars.AZURE_FUNCTION_APP_NAME }}
+      RESOURCE_GROUP: gather-rg
+      PACKAGE_ZIP: ${{ runner.temp }}/gather-azure-functions.zip
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout Gather
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Check Azure deployment settings
+
+      - name: Check configuration (no secret values printed)
         shell: bash
         env:
-          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
-          AZ_TENANT: ${{ secrets.AZURE_TENANT_ID }}
-          AZ_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          APP_NAME: ${{ vars.AZURE_FUNCTION_APP_NAME }}
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           set -euo pipefail
-          for key in AZ_CLIENT AZ_TENANT AZ_SUB APP_NAME; do
-            [[ -n "${!key}" ]] || { echo "Missing Azure setting: $key"; exit 1; }
+          for key in CLIENT_ID TENANT_ID SUBSCRIPTION_ID APP_NAME; do
+            if [[ -z "${!key}" ]]; then
+              echo "Missing required Azure setting: $key" >&2
+              exit 1
+            fi
           done
-      - name: Validate Node source
+
+      - name: Install production dependencies
+        working-directory: azure-functions
+        run: npm ci --omit=dev
+
+      - name: Verify entry point and dependencies
+        working-directory: azure-functions
         shell: bash
         run: |
           set -euo pipefail
-          while IFS= read -r file; do node --check "$file"; done < <(find azure-functions/src -type f -name '*.js' | sort)
-      - name: Azure OIDC login
+          node -e "if (require('./package.json').main !== 'src/index.js') { throw Error('Unexpected Functions entry point') }"
+          node --check src/index.js
+          node -e "require.resolve('@azure/functions'); require.resolve('cookie'); require.resolve('mssql')"
+          test -f host.json
+          test -f src/functions/health.js
+
+      - name: Build ready-to-run ZIP with Linux paths
+        working-directory: azure-functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip -q -r "$PACKAGE_ZIP" host.json package.json package-lock.json src node_modules
+          unzip -Z1 "$PACKAGE_ZIP" > "$RUNNER_TEMP/azure-zip-entries.txt"
+          for entry in host.json package.json src/index.js src/functions/health.js node_modules/@azure/functions/package.json node_modules/cookie/package.json; do
+            grep -Fx "$entry" "$RUNNER_TEMP/azure-zip-entries.txt" > /dev/null || { echo "Missing from ZIP: $entry" >&2; exit 1; }
+          done
+          python3 - <<'PYZIP'
+          import os, zipfile
+          with zipfile.ZipFile(os.environ['PACKAGE_ZIP']) as zf:
+              bad = [name for name in zf.namelist() if "\\" in name]
+              if bad:
+                  raise SystemExit(f"Windows-style paths found in ZIP: {bad[:3]}")
+              if zf.testzip() is not None:
+                  raise SystemExit("Corrupt ZIP entry detected")
+              print(f"Validated {len(zf.namelist())} ZIP entries")
+          PYZIP
+
+      - name: Azure login using GitHub OIDC
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Publish Functions application
+
+      - name: Deploy ready-to-run ZIP to Flex Consumption
         uses: Azure/functions-action@v1
         with:
           app-name: ${{ vars.AZURE_FUNCTION_APP_NAME }}
-          package: ./azure-functions
-          sku: flexconsumption
-          remote-build: true
-      - name: Smoke test (only after SQL schema initialization)
-        if: vars.GATHER_ENABLE_AZURE_SMOKE == 'true'
+          package: ${{ runner.temp }}/gather-azure-functions.zip
+          remote-build: false
+
+      - name: Verify 24 functions have registered
         shell: bash
-        env:
-          AZURE_API_BASE_URL: ${{ vars.AZURE_API_BASE_URL }}
         run: |
           set -euo pipefail
-          [[ "$AZURE_API_BASE_URL" == https://* ]] || { echo 'Missing AZURE_API_BASE_URL'; exit 1; }
-          curl --fail --silent --show-error --retry 4 --retry-delay 5 --max-time 30 "${AZURE_API_BASE_URL%/}/health"
+          count=0
+          for attempt in {1..12}; do
+            count=$(az functionapp function list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query 'length(@)' -o tsv 2>/dev/null) || count=0
+            if [[ "$count" =~ ^[0-9]+$ ]] && (( count >= 24 )); then
+              echo "Registered Azure Functions: $count"
+              break
+            fi
+            echo "Registered $count/24 functions; checking again ($attempt/12)"
+            sleep 10
+          done
+          if ! [[ "$count" =~ ^[0-9]+$ ]] || (( count < 24 )); then
+            echo "Azure Functions indexing incomplete: $count functions" >&2
+            exit 1
+          fi
+
+      - name: Verify API health and Azure SQL connectivity
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 8 --max-time 30 "https://${APP_NAME}.azurewebsites.net/health" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("status")=="ok" and data.get("cloud")=="azure", data; print("Azure health and DB check: OK")'
+          echo "Azure Functions deployment and health check passed." >> "$GITHUB_STEP_SUMMARY"
