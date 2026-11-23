@@ -51,14 +51,14 @@ resource "azurerm_traffic_manager_external_endpoint" "azure" {
   weight     = 50
 }
 
-resource "azurerm_dns_zone" "main" {
+data "azurerm_dns_zone" "main" {
   name                = var.zone_name
   resource_group_name = data.azurerm_resource_group.frontend.name
 }
 
 resource "azurerm_dns_cname_record" "api" {
   name                = "api"
-  zone_name           = azurerm_dns_zone.main.name
+  zone_name           = data.azurerm_dns_zone.main.name
   resource_group_name = data.azurerm_resource_group.frontend.name
   ttl                 = 30
   record              = azurerm_traffic_manager_profile.api.fqdn
@@ -66,7 +66,7 @@ resource "azurerm_dns_cname_record" "api" {
 
 resource "azurerm_dns_cname_record" "www" {
   name                = "www"
-  zone_name           = azurerm_dns_zone.main.name
+  zone_name           = data.azurerm_dns_zone.main.name
   resource_group_name = data.azurerm_resource_group.frontend.name
   ttl                 = 30
   record              = var.cloudfront_host
@@ -76,5 +76,5 @@ output "tm_fqdn" {
   value = azurerm_traffic_manager_profile.api.fqdn
 }
 output "name_servers" {
-  value = azurerm_dns_zone.main.name_servers
+  value = data.azurerm_dns_zone.main.name_servers
 }

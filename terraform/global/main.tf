@@ -17,8 +17,9 @@ provider "aws" {
 }
 
 
-resource "aws_route53_zone" "main" {
-  name = var.zone_name
+data "aws_route53_zone" "main" {
+  name         = var.zone_name
+  private_zone = false
 }
 
 # /health runs a SELECT 1 against the db, so it checks the db too, not
@@ -54,7 +55,7 @@ resource "aws_route53_health_check" "azure_endpoint" {
 # check fails, Route 53 stops returning that one automatically
 
 resource "aws_route53_record" "api_aws" {
-  zone_id        = aws_route53_zone.main.zone_id
+  zone_id        = data.aws_route53_zone.main.zone_id
   name           = var.record_name
   type           = "CNAME"
   ttl            = 30
@@ -69,7 +70,7 @@ resource "aws_route53_record" "api_aws" {
 }
 
 resource "aws_route53_record" "api_azure" {
-  zone_id        = aws_route53_zone.main.zone_id
+  zone_id        = data.aws_route53_zone.main.zone_id
   name           = var.record_name
   type           = "CNAME"
   ttl            = 30

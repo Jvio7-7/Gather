@@ -22,7 +22,7 @@ resource "aws_route53_health_check" "aws_frontend" {
 }
 
 resource "aws_route53_record" "www_aws" {
-  zone_id        = aws_route53_zone.main.zone_id
+  zone_id        = data.aws_route53_zone.main.zone_id
   name           = "www"
   type           = "CNAME"
   ttl            = 30
