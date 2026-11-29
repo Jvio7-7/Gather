@@ -1,14 +1,9 @@
-# Optional frontend DNS. www.<your-domain> points at the AWS frontend (CloudFront).
-# The apex isn't used: Route 53 can only ALIAS an apex to an AWS resource,
-# and the Azure frontend has no custom domain (Front Door is blocked on the
-# student account), so www is the canonical URL.
-
-variable "aws_frontend_domain" {
-  description = "CloudFront distribution domain for the AWS frontend (no https://, no trailing slash)"
-  type        = string
-}
+# Enable only after CloudFront has the validated www custom hostname.
+# Both DNS providers route www to CloudFront; frontend is not multi-cloud failover.
 
 resource "aws_route53_health_check" "aws_frontend" {
+  count = var.enable_web_routing ? 1 : 0
+
   fqdn              = var.aws_frontend_domain
   port              = 443
   type              = "HTTPS"
@@ -22,7 +17,9 @@ resource "aws_route53_health_check" "aws_frontend" {
 }
 
 resource "aws_route53_record" "www_aws" {
-  zone_id        = data.aws_route53_zone.main.zone_id
+  count = var.enable_web_routing ? 1 : 0
+
+  zone_id        = aws_route53_zone.main.zone_id
   name           = "www"
   type           = "CNAME"
   ttl            = 30
@@ -33,5 +30,15 @@ resource "aws_route53_record" "www_aws" {
     weight = 50
   }
 
-  health_check_id = aws_route53_health_check.aws_frontend.id
+  health_check_id = aws_route53_health_check.aws_frontend[0].id
+}
+
+resource "azurerm_dns_cname_record" "www" {
+  count = var.enable_web_routing ? 1 : 0
+
+  name                = "www"
+  zone_name           = azurerm_dns_zone.main.name
+  resource_group_name = azurerm_dns_zone.main.resource_group_name
+  ttl                 = 30
+  record              = var.aws_frontend_domain
 }

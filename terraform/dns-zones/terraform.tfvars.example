@@ -1,4 +1,0 @@
-# You can pass subscription_id via -var instead of creating a tfvars file.
-subscription_id              = "replace-with-current-subscription-id"
-zone_name                    = "gather-up.info"
-azure_dns_resource_group_name = "gather-frontend-rg"

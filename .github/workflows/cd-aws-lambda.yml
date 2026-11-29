@@ -36,12 +36,12 @@ jobs:
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_ROLE: ${{ secrets.AWS_LAMBDA_ROLE_TO_ASSUME }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          AWS_API_DIRECT_URL: ${{ vars.AWS_API_DIRECT_URL || 'https://5k0dkgh075.execute-api.ap-southeast-1.amazonaws.com' }}
         run: |
           set -euo pipefail
           [[ -n "$AWS_REGION" ]] || { echo 'Missing AWS_REGION variable'; exit 1; }
           [[ -n "$AWS_ROLE" ]] || { echo 'Missing AWS_LAMBDA_ROLE_TO_ASSUME secret'; exit 1; }
-          [[ "$API_BASE_URL" == https://* ]] || { echo 'Missing or invalid API_BASE_URL'; exit 1; }
+          [[ "$AWS_API_DIRECT_URL" == https://* ]] || { echo 'Missing or invalid AWS_API_DIRECT_URL'; exit 1; }
       - name: Build deterministic Lambda ZIP packages
         shell: bash
         run: |
@@ -59,8 +59,8 @@ jobs:
       - name: Smoke test API /health
         shell: bash
         env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          AWS_API_DIRECT_URL: ${{ vars.AWS_API_DIRECT_URL || 'https://5k0dkgh075.execute-api.ap-southeast-1.amazonaws.com' }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 4 --retry-delay 3 --max-time 20 "${API_BASE_URL%/}/health"
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 --max-time 20 "${AWS_API_DIRECT_URL%/}/health" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("status")=="ok" and data.get("cloud")=="aws", data; print("AWS health: OK")'
           echo 'AWS Lambda deployment and /health verification completed.' >> "$GITHUB_STEP_SUMMARY"

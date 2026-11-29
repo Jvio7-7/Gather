@@ -1,14 +1,5 @@
-# STEP 73 — Request ACM certificates and publish validation CNAME records.
-# The existing DNS zones are managed by main.tf in this SAME Terraform state.
-# Do not add aws_acm_certificate_validation yet: the registrar still points to
-# retired name servers, so certificates will remain PENDING_VALIDATION.
-
-# Default AWS provider in main.tf is us-east-1 (required for CloudFront ACM).
-# API Gateway's Regional custom domain requires ACM in ap-southeast-1.
-provider "aws" {
-  alias  = "singapore"
-  region = "ap-southeast-1"
-}
+# Request ACM certificates and mirror the validation CNAMEs.
+# Do not wait for ACM validation in Terraform until registrar delegation is ready.
 
 resource "aws_acm_certificate" "api" {
   provider          = aws.singapore
@@ -26,7 +17,7 @@ resource "aws_acm_certificate" "api" {
 }
 
 resource "aws_acm_certificate" "frontend" {
-  # The existing default AWS provider is us-east-1.
+  # The default AWS provider is us-east-1.
   domain_name       = "www.${var.zone_name}"
   validation_method = "DNS"
 
@@ -63,7 +54,7 @@ resource "aws_route53_record" "web_acm_validation" {
   records = [local.web_validation.resource_record_value]
 }
 
-# Azure DNS stores record names RELATIVE to the DNS zone (no gather-up.info suffix).
+# Azure DNS stores record names RELATIVE to the DNS zone (no zone suffix).
 # Keep the record values identical in both providers for future DNS co-hosting.
 resource "azurerm_dns_cname_record" "api_acm_validation" {
   name = trimsuffix(
