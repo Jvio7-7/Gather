@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for stack in terraform/aws terraform/azure terraform/frontend-aws terraform/frontend-azure terraform/global terraform/dns-azure; do
+          for stack in terraform/aws terraform/azure terraform/frontend-aws terraform/frontend-azure terraform/global; do
             echo "==== ${stack} ===="
             terraform -chdir="${stack}" init -backend=false -input=false
             terraform -chdir="${stack}" validate -no-color
@@ -121,3 +121,7 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/cd-azure-frontend.yml
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}

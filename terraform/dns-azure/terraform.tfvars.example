@@ -1,7 +1,0 @@
-# ONLY configure this after HTTPS custom domains are valid for both backends.
-subscription_id             = "your-azure-subscription-id"
-frontend_resource_group_name = "gather-frontend-rg"
-zone_name                   = "your-owned-domain.example"
-aws_api_host                = "your-aws-api-custom-domain.example"
-azure_api_host              = "your-azure-api-custom-domain.example"
-cloudfront_host             = "your-distribution.cloudfront.net"

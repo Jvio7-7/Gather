@@ -7,7 +7,7 @@ on:
         description: One independent Terraform state
         required: true
         type: choice
-        options: [aws, frontend-aws, azure, frontend-azure, global, dns-azure]
+        options: [aws, frontend-aws, azure, frontend-azure, global]
       operation:
         description: Plan only or apply in the same explicitly requested run
         required: true
@@ -45,6 +45,7 @@ jobs:
       ARM_CLIENT_ID: ${{ secrets.AZURE_TERRAFORM_CLIENT_ID }}
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -72,17 +73,17 @@ jobs:
           if [[ "$OPERATION" == apply && "$CONFIRM" != "APPLY-${STACK}" ]]; then
             echo "For apply, type exactly APPLY-${STACK}"; exit 1
           fi
-          if [[ "$STACK" == global || "$STACK" == dns-azure ]]; then
-            [[ "$ENABLE_DNS" == true ]] || { echo 'DNS stacks disabled; configure real domain/certificates, then enable GATHER_ENABLE_DNS_STACKS'; exit 1; }
+          if [[ "$STACK" == global ]]; then
+            [[ "$ENABLE_DNS" == true ]] || { echo 'Global DNS stack disabled; review stage settings, then enable GATHER_ENABLE_DNS_STACKS'; exit 1; }
           fi
-      - name: Authenticate to AWS (AWS stacks only)
+      - name: Authenticate to AWS (AWS and global stacks)
         if: inputs.stack == 'aws' || inputs.stack == 'frontend-aws' || inputs.stack == 'global'
         uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_TO_ASSUME }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Authenticate to Azure (Azure stacks only)
-        if: inputs.stack == 'azure' || inputs.stack == 'frontend-azure' || inputs.stack == 'dns-azure'
+      - name: Authenticate to Azure (Azure and global stacks)
+        if: inputs.stack == 'azure' || inputs.stack == 'frontend-azure' || inputs.stack == 'global'
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_TERRAFORM_CLIENT_ID }}
@@ -104,7 +105,6 @@ jobs:
           AWS_GLOBAL_TFVARS: ${{ secrets.AWS_GLOBAL_TF_VARS_JSON }}
           AZURE_TFVARS: ${{ secrets.AZURE_TF_VARS_JSON }}
           AZURE_FRONTEND_TFVARS: ${{ secrets.AZURE_FRONTEND_TF_VARS_JSON }}
-          AZURE_DNS_TFVARS: ${{ secrets.AZURE_DNS_TF_VARS_JSON }}
         run: |
           set -euo pipefail
           case "$STACK" in
@@ -113,7 +113,6 @@ jobs:
             global) VALUE="$AWS_GLOBAL_TFVARS" ;;
             azure) VALUE="$AZURE_TFVARS" ;;
             frontend-azure) VALUE="$AZURE_FRONTEND_TFVARS" ;;
-            dns-azure) VALUE="$AZURE_DNS_TFVARS" ;;
             *) echo 'Invalid stack'; exit 1 ;;
           esac
           [[ -n "$VALUE" ]] || { echo "Missing TF vars JSON for $STACK. See docs/cicd-complete-ko.md"; exit 1; }

@@ -10,6 +10,9 @@ out/
 !.env.example
 **/terraform.tfvars
 **/*.auto.tfvars
+# These two reviewed files contain only public deployment settings, never secrets.
+!/terraform/frontend-aws/step76-domain.auto.tfvars
+!/terraform/global/step76c-bootstrap.auto.tfvars
 **/*.tfvars.json
 **/terraform.tfstate
 **/terraform.tfstate.*
