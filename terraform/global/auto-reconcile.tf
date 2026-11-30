@@ -126,12 +126,61 @@ resource "aws_sns_topic" "azure_recovery" {
   name = "${var.record_name}-azure-recovery"
 }
 
+# Grant only this alarm the service permission to publish recovery events.
+data "aws_caller_identity" "reconcile" {
+  count = var.enable_auto_reconcile ? 1 : 0
+}
+
+resource "aws_sns_topic_policy" "azure_recovery" {
+  count = var.enable_auto_reconcile ? 1 : 0
+
+  arn = aws_sns_topic.azure_recovery[0].arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountOwnerAccess"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.reconcile[0].account_id}:root" }
+        Action = [
+          "sns:AddPermission",
+          "sns:DeleteTopic",
+          "sns:GetTopicAttributes",
+          "sns:ListSubscriptionsByTopic",
+          "sns:Publish",
+          "sns:RemovePermission",
+          "sns:SetTopicAttributes",
+          "sns:Subscribe",
+        ]
+        Resource = aws_sns_topic.azure_recovery[0].arn
+      },
+      {
+        Sid       = "AllowRecoveryAlarm"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.azure_recovery[0].arn
+        Condition = {
+          ArnEquals = {
+            "aws:SourceArn" = "arn:aws:cloudwatch:us-east-1:${data.aws_caller_identity.reconcile[0].account_id}:alarm:${var.record_name}-azure-endpoint-down"
+          }
+          StringEquals = {
+            "aws:SourceAccount" = data.aws_caller_identity.reconcile[0].account_id
+          }
+        }
+      }
+    ]
+  })
+}
+
 resource "aws_sns_topic_subscription" "azure_recovery" {
   count = var.enable_auto_reconcile ? 1 : 0
 
   topic_arn = aws_sns_topic.azure_recovery[0].arn
   protocol  = "lambda"
   endpoint  = aws_lambda_function.reconcile_trigger[0].arn
+
+  depends_on = [aws_lambda_permission.allow_sns]
 }
 
 resource "aws_lambda_permission" "allow_sns" {
@@ -145,7 +194,8 @@ resource "aws_lambda_permission" "allow_sns" {
 }
 
 # HealthCheckStatus is 1 when healthy, 0 when down. Notify on the OK
-# transition (recovery); 3 healthy periods are required to avoid flapping.
+# transition (recovery). Route 53 publishes CloudWatch metrics every 60 seconds.
+# Three unhealthy periods trigger ALARM; returning to OK invokes the trigger.
 resource "aws_cloudwatch_metric_alarm" "azure_down" {
   count = var.enable_auto_reconcile ? 1 : 0
 
@@ -154,13 +204,20 @@ resource "aws_cloudwatch_metric_alarm" "azure_down" {
   metric_name         = "HealthCheckStatus"
   dimensions          = { HealthCheckId = aws_route53_health_check.azure_endpoint[0].id }
   statistic           = "Minimum"
-  period              = 30
+  period              = 60
   evaluation_periods  = 3
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
 
   ok_actions = [aws_sns_topic.azure_recovery[0].arn]
+
+  depends_on = [
+    aws_sns_topic_policy.azure_recovery,
+    aws_sns_topic_subscription.azure_recovery,
+    aws_lambda_permission.allow_sns,
+    aws_iam_role_policy_attachment.reconcile_trigger_basic,
+  ]
 
   alarm_description = "Azure endpoint health; OK transition triggers reconcile from AWS."
 }

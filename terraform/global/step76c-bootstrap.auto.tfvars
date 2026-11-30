@@ -1,10 +1,10 @@
-# STEP 80 - Publish the existing frontend and both API endpoints.
+# STEP 82 - Enable the existing recovery trigger; keep all routing settings.
 # Preserve the two existing authoritative DNS zones and apex NS records.
 zone_name             = "gather-up.ca"
 manage_apex_ns        = true
 enable_web_routing    = true
 enable_api_routing    = true
-enable_auto_reconcile = false
+enable_auto_reconcile = true
 
 # Use a deployment-specific Traffic Manager name to avoid the old project's name.
 project_name = "gather-ca-72biva"
