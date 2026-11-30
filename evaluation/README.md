@@ -1,83 +1,56 @@
-# Evaluation scripts
+# Evaluation
 
-Scripts used to measure the platform for the report. Not part of the app -
-nothing here is deployed, they just call the public APIs from a laptop.
+Gather's evaluation suite covers application logic, cross-cloud behavior, load and controlled failure recovery. These scripts are not deployed as part of the application.
 
-Run them from this folder. PowerShell blocks downloaded scripts, so run
-`Unblock-File .\<script>.ps1` first if it complains.
+## Final resilience verification
 
-## Failover and failback (RTO)
+`final-failover.ps1` validates a single controlled outage per direction in the current Gather deployment. It checks both DNS routing planes, health monitoring, failover, failback and recovery of a synthetic user created during the outage, without calling manual reconciliation.
 
-    .\RTO\four-cell-rto-measurement.ps1
+**Run only in an isolated test environment.** The Azure scenario stops the Function App. The AWS scenario temporarily throttles the health and user-replication Lambda functions. Confirm the target account, hard-coded deployment identifiers and credentials before execution. The script attempts to restore the original service state in `finally`; do not interrupt it during an outage, and restore services manually if restoration fails.
 
-Measures failover across two DNS control planes and two kill directions at
-once, so one AWS kill covers cells 1+3 and one Azure kill covers 2+4:
+From the repository root, after reviewing and unblocking the downloaded script if necessary:
 
-              | aws kill | azure kill
-    ----------+----------+-----------
-    route53   |  cell 1  |  cell 2
-    tm        |  cell 3  |  cell 4
+```powershell
+.\evaluation\final-failover.ps1 -DownCloud Azure -AllowOutage
+.\evaluation\final-failover.ps1 -DownCloud AWS -AllowOutage
+```
 
-When properly configured, the route53 plane queries `api.<your-owned-domain>` straight at a Route 53 name
-server; the tm plane queries the Traffic Manager name at its own
-authoritative servers, so neither goes through a caching resolver. The
-script kills a cloud, waits for the DNS answer to drop it, then restores it
-and times the failback too. It auto-restores between trials, so don't
-ctrl+c mid-run. Results go to `four-cell-rto-result.csv`.
+Run one direction at a time, after both clouds are healthy. Both scenarios reported `FINAL PASS` in the 2026-11-29 deployment logs. This is functional evidence, not a measurement of a complete cloud or region outage.
 
-## Data loss (RPO)
+## Other evaluation tools
 
-    .\RPO\measure-rpo.ps1
+| Path | Purpose | Notes |
+| --- | --- | --- |
+| `unit/` | Auth, card helpers and validation | Runs with Node's built-in test runner |
+| `integration-test/integration-test.ps1` | Core user journey and peer data verification | Creates real test rows in the configured test databases |
+| `RTO/four-cell-rto-measurement.ps1` | Repeated DNS failover/failback timing in both directions | Measures authoritative DNS behavior, not end-user downtime |
+| `RPO/measure-rpo.ps1` | Missing user records before/after manual reconciliation | Separate from the final automatic-recovery test |
+| `loadtest/loadtest.js` | k6 latency and throughput experiment | Test environment only; registers synthetic users |
 
-Runs both directions in one go. For each direction it registers a user every
-second against the surviving cloud, kills the other one partway, brings it
-back, and counts who didn't replicate. Two numbers per direction: the raw
-loss right after restore (before auto-reconcile fires), and the loss after a
-manual reconcile, which should be 0.
+### Local unit tests
 
-Writes three files: a summary, a per-user register log, and a per-user verify
-log (so each lost user is traceable).
+From the repository root, install the application and Lambda Layer dependencies first:
 
-## Load test
+```powershell
+npm ci
+npm ci --prefix lambda/layer/nodejs --omit=dev
+npm run test:unit
+```
 
-    k6 run -e BASE=<cloud api url> -e RUN=aws-run1 loadtest.js
+### Integration, RTO and RPO
 
-Ramps virtual users against `/health` and `/users/register`. Run once per
-cloud and compare latency (especially p95) and throughput.
+Review the environment-variable checks at the top of each PowerShell script. Set the required `GATHER_*` values for the intended **test** deployment. The RTO and RPO scripts require `GATHER_ALLOW_CHAOS_TESTS=YES`; do not enable this in a production account. These historical experiment scripts are intentionally kept for reference and are not required to rerun the final functional test.
 
-## Unit tests
+### Load test
 
-    npm run test:unit
+From `evaluation/loadtest/`, with k6 installed:
 
-Runs from the project root. Nineteen tests across three files in `unit/`,
-using Node's built-in test runner, so there is nothing to install. They cover
-the pure logic only: the card input helpers, the client-side password policy,
-and the shared auth module (hashing, token signing and verification, and the
-constant-time secret comparison). One of them checks that the client and
-server password rules still agree, since those are separate implementations of
-the same rule and could drift apart without anything failing.
+```powershell
+k6 run -e BASE=https://your-test-api.example.com -e RUN=aws-run1 loadtest.js
+```
 
-## End to end
+The test exercises `/health` and `/users/register`. It writes a tagged JSON summary. The six checked-in `loadtest-summary-*.json` files are historical results; their exact deployment provenance is not recorded in this archive. Do not present them as new measurements for the final deployment.
 
-    .\integration-test\integration-test.ps1 -Target aws
-    .\integration-test\integration-test.ps1 -Target azure
+## Test data and outputs
 
-Runs the main user journey (register, login, host an event, book, pay,
-cancel) plus the business rules, and checks the records show up on the other
-cloud. Prints PASS/FAIL per check. It covers the core journey rather than
-every route.
-
-## Cleaning up afterwards
-
-These create real rows in both databases. Emails are tagged (`rpo-`,
-`load-`, `e2e-`) so they're easy to find. Delete child rows before users or
-the foreign keys block it:
-
-    DELETE FROM notifications WHERE recipient_email LIKE 'e2e-%';
-    DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE attendee_email LIKE 'e2e-%');
-    DELETE FROM bookings WHERE attendee_email LIKE 'e2e-%';
-    DELETE FROM events WHERE title LIKE 'e2e-%';
-    DELETE FROM users WHERE email LIKE 'e2e-%';
-
-Run it on both clouds. The rpo/load scripts only create users, so the last
-line on its own is enough for those.
+Evaluation scripts create synthetic accounts in the target databases. Test emails use prefixes such as `e2e-`, `rpo-`, `rpo-final-` and `load-`. Retain only necessary evidence; review dependencies and confirm the target database before removing test rows. Generated CSVs are excluded from Git. Never use real user data or payment information in these tests.

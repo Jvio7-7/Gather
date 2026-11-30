@@ -115,7 +115,7 @@ jobs:
             frontend-azure) VALUE="$AZURE_FRONTEND_TFVARS" ;;
             *) echo 'Invalid stack'; exit 1 ;;
           esac
-          [[ -n "$VALUE" ]] || { echo "Missing TF vars JSON for $STACK. See docs/cicd-complete-ko.md"; exit 1; }
+          [[ -n "$VALUE" ]] || { echo "Missing TF vars JSON for $STACK. See README.md (deployment section)"; exit 1; }
           printf '%s' "$VALUE" > "terraform/${STACK}/ci.auto.tfvars.json"
           chmod 600 "terraform/${STACK}/ci.auto.tfvars.json"
           python -m json.tool "terraform/${STACK}/ci.auto.tfvars.json" >/dev/null

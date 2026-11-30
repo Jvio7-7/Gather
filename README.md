@@ -1,88 +1,158 @@
 # Gather
 
-**Multi-cloud event booking platform — Terraform / AWS / Azure / GitHub Actions**
+**A multi-cloud event booking platform built to demonstrate cloud engineering, infrastructure as code, automated delivery, and failure recovery.**
 
-> **Status: restructuring / fresh deployment in progress.** 
+[Demo](https://www.gather-up.ca) · [API health](https://api.gather-up.ca/health) · [CI/CD workflows](.github/workflows) · [Evaluation scripts](evaluation/README.md)
 
-Gather is an event registration application used to practice **infrastructure as code, cloud operations, release automation, and failure recovery**. The static Next.js frontend runs on S3 + CloudFront or Azure Storage. AWS uses API Gateway, Lambda and private RDS PostgreSQL; Azure uses Functions and Azure SQL. Cross-cloud writes are replicated at the application layer.
+> Portfolio project. The application is a test environment, not a production booking or payment service. Use synthetic accounts and test card numbers only. Live endpoints are available only while the cloud resources are running.
 
-## Architecture (deploy incrementally)
+## Overview
+
+Gather is a Next.js event registration and booking application backed by two independently deployed serverless APIs. It uses AWS and Azure together, with health-aware DNS routing, application-level data replication, and automated recovery after a simulated outage.
+
+The primary engineering goal was to build and operate the infrastructure, rather than to deliver a production-grade booking application.
+
+- **Infrastructure as code:** five independent Terraform stacks, remote state and separate infrastructure/application deployment ownership.
+- **Resilience:** dual authoritative DNS, weighted active-active API routing, health checks, automatic failover and failback.
+- **Data recovery:** bidirectional replication between PostgreSQL and Azure SQL Database, with reconciliation triggered by recovery alerts.
+- **Delivery automation:** GitHub Actions tests, builds and validates changes; successful `main` builds deploy to both clouds using OIDC.
+
+## Architecture
 
 ```mermaid
 flowchart TB
-  User[Browser] --> CF[CloudFront / S3 static site]
-  User --> AZWEB[Azure Storage static site]
-  CF -. API request .-> APIGW[AWS API Gateway]
-  AZWEB -. API request .-> AZFN[Azure Functions]
-  APIGW --> L[AWS Lambda]
-  L --> R[(RDS PostgreSQL - private subnet)]
-  AZFN --> SQL[(Azure SQL)]
-  L <-->|Application-level replication| AZFN
-  DNS[Route 53 / Azure DNS + Traffic Manager - optional last phase] -. hostname resolution .-> User
+    Browser[Browser] -->|www.gather-up.ca| CF[CloudFront]
+    CF -->|OAC| S3[Private S3 bucket]
+    Browser -.->|Alternate frontend URL| AZWEB[Azure Storage static website]
+    Browser -->|api.gather-up.ca - DNS lookup| DNS[Dual authoritative DNS]
+    DNS --> R53[Route 53 weighted routing]
+    DNS --> AZDNS[Azure DNS]
+    AZDNS --> TM[Traffic Manager weighted routing]
+    R53 --> AWSAPI[API Gateway]
+    R53 --> AZAPI[Azure Functions FC1]
+    TM --> AWSAPI
+    TM --> AZAPI
+    AWSAPI --> LAMBDA[AWS Lambda]
+    LAMBDA --> PG[(RDS PostgreSQL)]
+    AZAPI --> SQL[(Azure SQL Database)]
+    LAMBDA <-->|HTTPS application-level replication| AZAPI
 ```
 
-> Caution: each cloud writes its own database. This is **not** globally serializable active/active storage: concurrent writes and replication failures may cause inconsistency. DNS failover also requires a domain and correctly configured TLS on both backend paths. See [limitations](docs/04-security-and-limitations.md).
+DNS selects an endpoint; it does not proxy HTTP traffic. Both APIs serve the same HTTPS hostname. Their origin-specific endpoints are used for peer replication and health monitoring, avoiding routing loops through the shared hostname.
 
-## Repository map
+| Layer | AWS | Azure |
+| --- | --- | --- |
+| Frontend | S3 + CloudFront (OAC) | Storage static website |
+| API | API Gateway HTTP API + Lambda (Node.js 22) | Functions Flex Consumption (Node.js 22) |
+| Database | RDS PostgreSQL 16, private VPC subnets | Azure SQL Database (MSSQL) |
+| DNS & routing | Route 53, weighted records | Azure DNS + Traffic Manager |
+| Monitoring & recovery | Route 53 health checks, CloudWatch, SNS, Lambda | Application Insights availability tests, Azure Monitor, Function webhook |
+| TLS | ACM (regional API and CloudFront) | Let's Encrypt certificate, site-scoped SNI binding |
+| Terraform state | S3 with encryption and locking | Azure Blob Storage |
 
-| Path | Purpose |
-| --- | --- |
-| `terraform/aws/` | VPC, subnets, NAT, security groups, RDS, Lambda, API Gateway |
-| `terraform/azure/` | Resource Group, Functions, Azure SQL, monitoring |
-| `terraform/frontend-aws/` | S3 static hosting and CloudFront |
-| `terraform/frontend-azure/` | Azure Storage static hosting |
-| `terraform/global/` | Optional Route 53 DNS and AWS recovery trigger (**last phase**) |
-| `terraform/dns-azure/` | Optional Azure DNS + Traffic Manager (**last phase**) |
-| `lambda/`, `azure-functions/` | Backend handlers |
-| `app/`, `components/`, `lib/` | Next.js static frontend (intentionally kept at repository root) |
-| `.github/workflows/ci.yml` | Automated tests, build, Lambda packages, Terraform validation |
-| `.github/workflows/cd-aws-frontend.yml` | Protected manual AWS frontend deployment via OIDC (**after AWS infra + IAM setup**) |
-| `evaluation/` | Unit and integration/chaos/load experiments and historical results |
-| `sql/` | One-time database schema initialization; **these scripts drop tables** |
+### Routing and recovery
 
-## Deployment milestones
+- The registrar delegates two nameservers to each cloud; both authoritative zones publish the combined eight-server NS set. The four-server registrar limit is a deployment compromise.
+- Both API routing planes use equal endpoint weights (50:50) and a 30-second DNS TTL. Actual request distribution depends on DNS caches and health state.
+- Each cloud writes to its own database first and sends changes to the peer API. UUIDs avoid cross-cloud auto-increment collisions. Replication covers users, events, bookings and simulated payments; notifications remain local.
+- When Azure recovers, a CloudWatch alarm returns to OK and SNS invokes a Lambda that starts AWS-to-Azure reconciliation. When AWS recovers, Azure Monitor invokes the Azure recovery function to reconcile in the other direction.
+- The shared **web** hostname points to CloudFront through both DNS providers. Azure static hosting is deployed separately; automatic frontend failover is not implemented.
 
-1. **Repository + CI**: create a fresh `Gather` repo, run unit tests and validate Terraform. **No cloud credentials needed.**
-2. **AWS backend**: configure AWS, generate Lambda ZIPs, review Terraform plan, create VPC/RDS/Lambda/API Gateway; initialize PostgreSQL schema from inside the VPC.
-3. **AWS frontend + CD**: deploy S3/CloudFront using the generated CloudFront hostname; configure GitHub OIDC and environment approval to run the manual deployment workflow.
-4. **Azure backend + frontend**: create Functions, SQL, Storage; initialize SQL schema once; exchange peer API URLs and redeploy configs.
-5. **Integration**: validate API endpoints, replication limitations, and changes under failure conditions.
-6. **DNS experiment**: add custom backend domains and validated TLS certificates first, then configure Route 53 and Traffic Manager in separate stacks. Do **not** run DNS Terraform on day one.
-7. **Portfolio evidence**: screenshot CI/CD runs; repeat performance, DNS-failover and reconciliation experiments in the **new** environment and document problems honestly.
+## CI/CD and infrastructure management
 
-Start here (Korean): [docs/00-START-HERE-ko.md](docs/00-START-HERE-ko.md). Full PowerShell checklist (English): [docs/02-redeploy-checklist.md](docs/02-redeploy-checklist.md).
+```mermaid
+flowchart LR
+    PR[Pull request] --> CI[Unit tests / typecheck / static build / Terraform validation]
+    CI --> Merge[Merge into main]
+    Merge --> AWS[Deploy AWS frontend and changed Lambda packages]
+    Merge --> Azure[Deploy Azure Functions and frontend]
+    Manual[Manual IaC workflow] --> Plan[Terraform plan and destructive-change guard]
+    Plan --> Apply[Explicitly confirmed apply]
+```
 
-## First local checks (PowerShell)
+The [CI workflow](.github/workflows/ci.yml) validates all five Terraform stacks without cloud credentials. Cloud deployment jobs run on `main` rather than on pull requests; Azure deployment requires the corresponding enable flags. AWS Lambda function code is deployed separately from Terraform (which still owns the infrastructure and Lambda Layer).
+
+The [manual Terraform workflow](.github/workflows/terraform-manual.yml) uses a saved plan, explicit apply confirmation, and a guard that rejects destructive changes by default. It is separate from application CD.
+
+## Repository structure
+
+```text
+app/                     Next.js application routes
+components/              Shared UI components
+lib/                     Client auth, validation and card helpers
+lambda/                  AWS handlers and shared Lambda Layer
+azure-functions/         Azure Functions handlers and SQL data access
+terraform/
+  aws/                   VPC, RDS, Lambda and API Gateway
+  azure/                 Flex Functions, Azure SQL and recovery monitoring
+  frontend-aws/          S3, CloudFront and deployment identity
+  frontend-azure/        Azure Storage static website
+  global/                DNS, ACM, health checks, Traffic Manager and AWS recovery
+sql/                     First-time PostgreSQL and MSSQL schemas
+scripts/                 Packaging, bootstrap, deployment and certificate tools
+evaluation/              Unit, integration, load and resilience tests
+.github/workflows/       CI/CD and manual Terraform workflow
+```
+
+## Getting started
+
+**Prerequisites:** Node.js 22, npm, Python 3.11, Terraform 1.13.5 (CI version), AWS CLI and Azure CLI for cloud operations. PowerShell is used for the local deployment and evaluation scripts.
+
+From the repository root:
 
 ```powershell
-node --version            # Node 22 recommended
 npm ci
-npm run test:unit
-$env:NEXT_PUBLIC_API_BASE_URL = "https://example.invalid"
-npm run build
 npm ci --prefix lambda/layer/nodejs --omit=dev
-python scripts/package_lambda.py
-terraform fmt -recursive terraform
+npm run test:unit
+$env:NEXT_PUBLIC_API_BASE_URL = 'https://example.invalid'
+npm run build
 ```
 
-`terraform fmt` is required once before the first GitHub Actions run if the source is not already formatted. Do not run `terraform apply` during this stage.
+For local UI development, copy [.env.example](.env.example) to `.env.local`, set `NEXT_PUBLIC_API_BASE_URL` to your test API, and run `npm run dev`. The build above uses a placeholder endpoint and does not require an active backend.
 
-## Evidence and limitations
+To prepare AWS Lambda packages and check the infrastructure source:
 
-- [Historical test results — not a new deployment result](docs/05-historical-results.md)
-- [Deployment and CI/CD workflow](docs/03-cicd.md)
-- [Security, cost, and architecture limitations](docs/04-security-and-limitations.md)
-- [Original architecture concept image (reference only)](docs/architecture-original.png)
+```powershell
+python scripts/package_lambda.py
+terraform fmt -check -recursive terraform
+```
 
-## Safety
+### Reproducing the deployment
 
-No `terraform.tfstate`, populated `terraform.tfvars`, `.env.local`, ZIP builds or credentials are intended for version control. Treat any values shared in earlier copies as potentially compromised and rotate them before reusing an old account. Never apply SQL schema files against a database containing data you want to keep.
+This repository includes the deployed environment's public hostnames and domain settings. It is not a one-command deployment to an arbitrary account. Review and replace environment-specific values before planning a new deployment.
 
+1. Configure cloud authentication, remote state storage, and stack-specific inputs. Start with the `terraform.tfvars.example` files in each applicable stack. Never commit populated secret files.
+2. Provision AWS and Azure backend resources, then initialize their **empty** databases with the matching scripts in [`sql/`](sql/). The schema scripts refuse to initialize existing Gather tables; they are not schema migration tools. Bootstrap peer URLs and use matching JWT and replication secrets on both sides.
+3. Provision the two frontend stacks. Create the global DNS zones and ACM validation records with service routing disabled. The checked-in `global` auto.tfvars represents the finished deployment, not the initial bootstrap configuration. For a fresh AWS deployment, disable the custom API domain (`api_custom_domain = null`) until ACM has issued its certificate; clear the CloudFront custom-domain inputs until its certificate is ready. The Azure hostname binding also requires the ownership TXT record first.
+4. Import the provider-created apex NS records before enabling their Terraform management. Set registrar delegation, complete certificate validation, configure both API hostname bindings and TLS, then activate global routing and recovery. The Azure certificate script and mirrored DNS challenge plugin are in [`scripts/`](scripts/); upload/bind the resulting PFX outside Terraform and renew it before expiry.
+5. Configure GitHub OIDC identities, environment-specific variables and secrets using the names in [the workflow files](.github/workflows). Both frontend API variables (`API_BASE_URL` and `AZURE_API_BASE_URL`) should point to the shared API; `AWS_API_DIRECT_URL` should point to the direct AWS endpoint. For manual IaC, provide the relevant stack JSON inputs and state storage configuration; review the effective plan and the global enable flag before applying.
 
-## CI/CD (AWS complete, Azure staged)
+The `aws`, `frontend-aws` and `global` stacks use distinct S3 keys under `gather/`. The `azure` and `frontend-azure` stacks use separate Azure Blob state keys. Existing state must be preserved; do not initialize against an unrelated state key or run a blind apply. Running Terraform validation in CI does not provision resources.
 
-<!-- Gather unified CI/CD 2026 -->
+## Validation results
 
-Pull Requests run tests, builds and Terraform validation. On successful `main` builds, GitHub Actions deploys the AWS static frontend to S3/CloudFront and changed AWS Lambda code packages. Azure Functions / static frontend workflows are provided but remain disabled until Azure is provisioned and configured. Terraform Plan/Apply uses a separate manually triggered workflow, with destructive actions blocked by default.
+The rebuilt environment was validated on **2026-11-29** using controlled outage simulations. The recorded results below are from the final deployment test logs, not a new benchmark run.
 
-See [Gather CI/CD configuration and setup](docs/cicd-complete-ko.md) for required settings, limitations and rollback procedures.
+| Test | Azure outage | AWS outage |
+| --- | :---: | :---: |
+| Both DNS planes return both clouds in steady state | PASS | PASS |
+| Unhealthy endpoint excluded by Route 53 and Traffic Manager | PASS | PASS |
+| Test user created on surviving cloud | PASS | PASS |
+| Recovery alarm fired and cleared | PASS | PASS |
+| Both endpoints restored and returned to DNS routing | PASS | PASS |
+| Test user recovered on the returning cloud without manual reconciliation | PASS | PASS |
+
+The public frontend returned HTTP 200, both Traffic Manager endpoints reached `Online`, and the application CI/CD pipeline completed successfully for both clouds (unit tests, build, Terraform validation and four deployment jobs).
+
+The final test covers **one controlled failure in each direction**, not a complete region outage or statistical RTO/RPO measurement. In the AWS scenario only the health and user-replication Lambda paths were throttled; the Azure scenario stopped its Function App.
+
+For test commands and scope, see [Evaluation](evaluation/README.md). Historical k6 summaries are retained separately and must not be interpreted as fresh results for the current deployment.
+
+## Engineering limitations
+
+- Application-level replication is best effort. Independent writes can conflict or temporarily diverge; no globally serializable database, guaranteed zero data loss, or complete conflict resolution is claimed.
+- Recovery is alert-driven and DNS failover is cache-dependent. The two monitoring paths have different evaluation intervals. User recovery was demonstrated, not every data type under every failure condition.
+- Public `www` does not fail over to Azure. The registrar's four-NS limit and manually renewed Azure TLS certificate are additional availability constraints.
+- The repository is a lab configuration. RDS is private and encrypted at rest, but the AWS database client does not verify the server certificate, Azure SQL permits Azure-service network access, and Terraform state can contain secrets. The recovery webhook uses a query-string secret.
+- Payments are simulated and the payment endpoint is not production-hardened. Do not enter real payment data or use this application for real bookings.
+- Remote state, `.env` files, credentials, populated secret tfvars, generated archives and private certificates must stay out of source control. Protect state access and review cloud costs before provisioning.
