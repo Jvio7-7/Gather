@@ -13,6 +13,10 @@ function getPool() {
       options: { encrypt: true, trustServerCertificate: false },
       connectionTimeout: 3000,
       pool: { max: 1 },
+    }).catch((err) => {
+      // Let a later health check reconnect after a transient SQL failure.
+      poolPromise = null;
+      throw err;
     });
   }
   return poolPromise;

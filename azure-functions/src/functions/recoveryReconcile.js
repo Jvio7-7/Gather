@@ -21,6 +21,21 @@ app.http('recoveryReconcile', {
       return { status: 401, jsonBody: { error: 'Unauthorized' } };
     }
 
+    let alert;
+    try {
+      alert = await request.json();
+    } catch {
+      return { status: 400, jsonBody: { error: 'An Azure Monitor alert payload is required' } };
+    }
+    // Accept both the common schema and the existing metric-alert schema.
+    const state = String(alert?.data?.essentials?.monitorCondition ?? alert?.data?.status ?? '').toLowerCase();
+    if (state === 'fired' || state === 'activated') {
+      return { status: 200, jsonBody: { status: 'ignored', reason: 'AWS has not recovered' } };
+    }
+    if (state !== 'resolved' && state !== 'deactivated') {
+      return { status: 400, jsonBody: { error: 'Unsupported Azure Monitor alert state' } };
+    }
+
     let result;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
@@ -40,7 +55,9 @@ app.http('recoveryReconcile', {
       }
     }
 
-    context.log('recovery reconcile did not reach failed:0 after all attempts');
-    return { status: 200, jsonBody: { status: 'incomplete', attempts: MAX_ATTEMPTS, synced: result } };
+    context.error('recovery reconcile did not reach failed:0 after all attempts');
+    // Azure Monitor retries 503 responses; an incomplete sync must not be
+    // acknowledged as successful delivery of the recovery action.
+    return { status: 503, jsonBody: { status: 'incomplete', attempts: MAX_ATTEMPTS, synced: result } };
   },
 });

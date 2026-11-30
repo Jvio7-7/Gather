@@ -1,4 +1,4 @@
-name: IaC - Terraform plan / reviewed apply (manual)
+name: IaC - Terraform plan / confirmed apply (manual)
 
 on:
   workflow_dispatch:
@@ -61,7 +61,7 @@ jobs:
         with:
           terraform_version: '1.13.5'
           terraform_wrapper: false
-      - name: Check manual approval and optional DNS safeguard
+      - name: Check apply confirmation and optional DNS safeguard
         shell: bash
         env:
           STACK: ${{ inputs.stack }}
@@ -151,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           terraform -chdir="terraform/${STACK}" validate -no-color
-          terraform -chdir="terraform/${STACK}" plan -input=false -lock-timeout=5m -out=deploy.tfplan -no-color
+          terraform -chdir="terraform/${STACK}" plan -input=false -lock-timeout=5m -var-file=ci.auto.tfvars.json -out=deploy.tfplan -no-color
           terraform -chdir="terraform/${STACK}" show -json deploy.tfplan > "terraform/${STACK}/plan.private.json"
       - name: Summarize plan and block destructive changes by default
         shell: bash

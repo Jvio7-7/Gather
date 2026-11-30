@@ -187,12 +187,18 @@ async function createBooking({ userId, eventId, attendeeName, attendeeEmail }) {
     await client.query('BEGIN');
 
     const eventResult = await client.query(
-      'SELECT user_id, capacity FROM events WHERE id = $1 FOR UPDATE',
+      'SELECT user_id, capacity, cancelled_at, event_date FROM events WHERE id = $1 FOR UPDATE',
       [eventId]
     );
     const event = eventResult.rows[0];
     if (!event) {
       throw new ValidationError('Event not found');
+    }
+    if (event.cancelled_at) {
+      throw new ValidationError('This event has been cancelled');
+    }
+    if (new Date(event.event_date).getTime() <= Date.now()) {
+      throw new ValidationError('This event has already started');
     }
     if (event.user_id.toLowerCase() === userId.toLowerCase()) {
       throw new ValidationError('You can\u2019t book your own event');
@@ -387,11 +393,10 @@ async function updateProfile(userId, { name }) {
   return safe;
 }
 
-// GDPR-style deletion. A hard DELETE is unsafe here: reconcile would push
-// the row back from the peer on the next recovery. So this overwrites the
-// personal fields, sets deleted_at as a tombstone both clouds converge on,
-// and keeps the id so foreign keys stay intact. The user's events and
-// bookings are cancelled through the normal cancel paths.
+// Soft deletion keeps the id for foreign keys, replaces the user's profile
+// fields, and sends a deleted_at marker to the peer. Replication has no
+// version ordering, so this marker is not protected against stale updates.
+// The user's events and bookings are cancelled through the normal paths.
 async function deleteAccount(userId) {
   const db = getPool();
 
@@ -575,19 +580,22 @@ async function createNotification({ recipientEmail, subject, body, relatedBookin
   );
 }
 
-async function listNotifications() {
+async function listNotifications(recipientEmail) {
   const db = getPool();
   const result = await db.query(
     `SELECT id, recipient_email, subject, body, related_booking_id, status, created_at, origin_cloud
      FROM notifications
-     ORDER BY created_at DESC`
+     WHERE recipient_email = $1
+     ORDER BY created_at DESC`,
+    [recipientEmail]
   );
   return result.rows;
 }
 
 // resync after a cloud has been down. normal replication is best-effort, so
 // writes made while the peer was unreachable never arrived. this resends
-// everything; /replicate/* upserts, so only the missing rows get added.
+// everything; user/event/booking upserts can also overwrite existing rows.
+// There is no version-based conflict resolution for concurrent writes.
 
 async function pushToPeer(path, payload) {
   if (!AZURE_BASE_URL) return false;

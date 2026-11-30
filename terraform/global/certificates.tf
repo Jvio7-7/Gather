@@ -55,7 +55,7 @@ resource "aws_route53_record" "web_acm_validation" {
 }
 
 # Azure DNS stores record names RELATIVE to the DNS zone (no zone suffix).
-# Keep the record values identical in both providers for future DNS co-hosting.
+# Keep the record values identical in both authoritative DNS providers.
 resource "azurerm_dns_cname_record" "api_acm_validation" {
   name = trimsuffix(
     trimsuffix(local.api_validation.resource_record_name, "."),

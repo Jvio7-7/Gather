@@ -1,6 +1,6 @@
 # Create the hostname after terraform/global has published asuid.api in both zones.
 # TXT-only validation is the App Service domain-migration path; service DNS is
-# deliberately not switched until STEP 80. TLS is managed at the site scope.
+# enabled after both origins are ready. TLS is managed at the site scope.
 resource "azurerm_app_service_custom_hostname_binding" "api" {
   hostname            = "api.gather-up.ca"
   app_service_name    = azurerm_function_app_flex_consumption.main.name

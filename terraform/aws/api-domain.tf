@@ -1,4 +1,4 @@
-# STEP 78 — Regional custom domain for the existing HTTP API.
+# Regional custom domain for the HTTP API.
 # The global stack owns the ACM certificate and public DNS records.
 # For a fresh deployment before ACM is issued, explicitly set this to null.
 variable "api_custom_domain" {

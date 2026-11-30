@@ -41,7 +41,5 @@ resource "azurerm_storage_account" "frontend" {
   }
 }
 
-# no CDN here unlike AWS - tried, but Azure stopped allowing new classic
-# CDN profiles and the replacement (Front Door) costs ~$35/mo. don't need
-# it anyway since this endpoint does HTTPS natively (S3's doesn't, which
-# is why CloudFront exists on the AWS side)
+# The alternate frontend uses the Storage static website's native HTTPS endpoint.
+# No CDN or automatic frontend failover is configured for this deployment.

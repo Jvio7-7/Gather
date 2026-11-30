@@ -21,7 +21,7 @@ Run one direction at a time, after both clouds are healthy. Both scenarios repor
 
 | Path | Purpose | Notes |
 | --- | --- | --- |
-| `unit/` | Auth, card helpers and validation | Runs with Node's built-in test runner |
+| `unit/` | Auth, input/card helpers, notifications, booking, DB reconnect and recovery regressions | Runs offline with Node's built-in test runner; cloud calls and timers are mocked |
 | `integration-test/integration-test.ps1` | Core user journey and peer data verification | Creates real test rows in the configured test databases |
 | `RTO/four-cell-rto-measurement.ps1` | Repeated DNS failover/failback timing in both directions | Measures authoritative DNS behavior, not end-user downtime |
 | `RPO/measure-rpo.ps1` | Missing user records before/after manual reconciliation | Separate from the final automatic-recovery test |
@@ -36,6 +36,18 @@ npm ci
 npm ci --prefix lambda/layer/nodejs --omit=dev
 npm run test:unit
 ```
+
+The regression tests load the actual backend handlers and DB modules. Recovery tests execute the Lambda source embedded in Terraform and the Azure handler; frontend tests exercise the booking page's request and submit callbacks. They cover anonymous and cross-user notification access, a failed first database connection followed by recovery, cancelled/past bookings, failed event loads, incomplete reconciliation, transport failures and request timeouts. They do not create cloud resources or database rows.
+
+Dependency checks are separate from functional tests:
+
+```powershell
+npm audit --omit=dev
+npm audit --prefix lambda/layer/nodejs --package-lock-only --omit=dev
+npm audit --prefix azure-functions --package-lock-only --omit=dev
+```
+
+Audit results depend on the advisory database at execution time. A clean audit does not replace application authorization and failure-handling tests.
 
 ### Integration, RTO and RPO
 

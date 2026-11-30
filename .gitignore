@@ -11,8 +11,8 @@ out/
 **/terraform.tfvars
 **/*.auto.tfvars
 # These two reviewed files contain only public deployment settings, never secrets.
-!/terraform/frontend-aws/step76-domain.auto.tfvars
-!/terraform/global/step76c-bootstrap.auto.tfvars
+!/terraform/frontend-aws/deployment.auto.tfvars
+!/terraform/global/deployment.auto.tfvars
 **/*.tfvars.json
 **/terraform.tfstate
 **/terraform.tfstate.*
@@ -45,3 +45,6 @@ evaluation/integration-test/integration-test-*.csv
 **/plan.private.json
 **/deploy.tfplan.json
 **/*.tfplan.json
+
+# Local instructions and migration helper distributed with a source patch ZIP
+/patch-notes/

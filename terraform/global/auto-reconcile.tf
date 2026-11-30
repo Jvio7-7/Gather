@@ -41,6 +41,7 @@ data "archive_file" "reconcile_trigger" {
 
       const MAX_ATTEMPTS = 4;
       const BACKOFF_MS = 30000;
+      const REQUEST_TIMEOUT_MS = 35000;
 
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -61,41 +62,60 @@ data "archive_file" "reconcile_trigger" {
           const req = https.request(options, (res) => {
             let data = '';
             res.on('data', (c) => (data += c));
-            res.on('end', () => resolve({ status: res.statusCode, body: data }));
+            res.on('end', () => {
+              clearTimeout(timeout);
+              resolve({ status: res.statusCode, body: data });
+            });
+            res.on('error', onError);
+            res.on('aborted', () => onError(new Error('Reconcile response was interrupted')));
           });
-          req.on('error', reject);
+          // Bound the whole request, including connection and response time.
+          const timeout = setTimeout(() => {
+            req.destroy(new Error('Reconcile request timed out'));
+          }, REQUEST_TIMEOUT_MS);
+          function onError(err) {
+            clearTimeout(timeout);
+            reject(err);
+          }
+          req.on('error', onError);
           req.write(body);
           req.end();
         });
       }
 
       exports.handler = async () => {
-        let last;
+        let lastError;
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-          last = await callReconcile();
-
-          let failed = null;
           try {
-            failed = JSON.parse(last.body).synced.failed;
-          } catch (e) {
-            // unparseable body - treat as a failure worth retrying
-          }
+            const response = await callReconcile();
+            let failed = null;
+            try {
+              failed = JSON.parse(response.body).synced.failed;
+            } catch (e) {
+              // An unparseable body is a failed attempt, not a completed sync.
+            }
 
-          console.log(
-            'reconcile attempt ' + attempt + '/' + MAX_ATTEMPTS + ':',
-            last.status,
-            last.body
-          );
+            console.log(
+              'reconcile attempt ' + attempt + '/' + MAX_ATTEMPTS + ':',
+              response.status,
+              'failed:', failed
+            );
 
-          if (last.status === 200 && failed === 0) {
-            return { attempts: attempt, ...last };
+            if (response.status === 200 && failed === 0) {
+              return { attempts: attempt, ...response };
+            }
+            lastError = new Error('Incomplete reconcile: HTTP ' + response.status + ', failed: ' + failed);
+          } catch (err) {
+            lastError = err;
+            console.error('reconcile attempt ' + attempt + '/' + MAX_ATTEMPTS + ' failed:', err.message);
           }
           if (attempt < MAX_ATTEMPTS) {
             await sleep(BACKOFF_MS);
           }
         }
-        console.log('reconcile did not reach failed:0 after all attempts');
-        return { attempts: MAX_ATTEMPTS, ...last };
+        // SNS invokes Lambda asynchronously: throwing lets Lambda record and
+        // retry the failure instead of acknowledging an incomplete recovery.
+        throw new Error('Reconcile failed after ' + MAX_ATTEMPTS + ' attempts: ' + lastError.message);
       };
     JS
   }

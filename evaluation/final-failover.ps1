@@ -1,4 +1,4 @@
-# Gather STEP 82: one controlled outage per run. No Terraform changes or manual reconcile.
+# Gather final failover test: one controlled outage per run. No Terraform changes or manual reconcile.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidateSet('Azure','AWS')][string]$DownCloud,

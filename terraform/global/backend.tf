@@ -1,4 +1,4 @@
-# Separate state for optional DNS/Route53 stack (do NOT share AWS backend state).
+# Separate state for global DNS, certificates, routing and AWS recovery resources.
 terraform {
   backend "s3" {
     bucket       = ""

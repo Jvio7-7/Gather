@@ -1,12 +1,12 @@
-# STEP 82 - Enable the existing recovery trigger; keep all routing settings.
-# Preserve the two existing authoritative DNS zones and apex NS records.
+# Public settings for the deployed Gather environment.
+# A fresh environment must supply explicit bootstrap values with -var-file.
 zone_name             = "gather-up.ca"
 manage_apex_ns        = true
 enable_web_routing    = true
 enable_api_routing    = true
 enable_auto_reconcile = true
 
-# Use a deployment-specific Traffic Manager name to avoid the old project's name.
+# Deployment-specific Traffic Manager name.
 project_name = "gather-ca-72biva"
 
 # Existing deployed endpoints (hostnames, not URLs).

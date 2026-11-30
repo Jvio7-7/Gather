@@ -16,6 +16,10 @@ function getPool() {
       password: process.env.DB_PASSWORD,
       options: { encrypt: true, trustServerCertificate: false },
       pool: { max: 2 },
+    }).catch((err) => {
+      // A transient first-connection failure must not poison this worker.
+      poolPromise = null;
+      throw err;
     });
   }
   return poolPromise;
@@ -221,10 +225,16 @@ async function createBooking({ userId, eventId, attendeeName, attendeeEmail }) {
   try {
     const eventResult = await new sql.Request(transaction)
       .input('eventId', sql.UniqueIdentifier, eventId)
-      .query('SELECT user_id, capacity FROM events WITH (UPDLOCK, HOLDLOCK) WHERE id = @eventId');
+      .query('SELECT user_id, capacity, cancelled_at, event_date FROM events WITH (UPDLOCK, HOLDLOCK) WHERE id = @eventId');
     const eventRow = eventResult.recordset[0];
     if (!eventRow) {
       throw new ValidationError('Event not found');
+    }
+    if (eventRow.cancelled_at) {
+      throw new ValidationError('This event has been cancelled');
+    }
+    if (new Date(eventRow.event_date).getTime() <= Date.now()) {
+      throw new ValidationError('This event has already started');
     }
     if (eventRow.user_id.toLowerCase() === userId.toLowerCase()) {
       throw new ValidationError('You can\u2019t book your own event');
@@ -460,9 +470,9 @@ async function updateProfile(userId, { name }) {
   return safe;
 }
 
-// GDPR-style deletion, same as the AWS side: a hard DELETE would be undone
-// by reconcile, so this overwrites the personal fields, sets deleted_at as
-// a tombstone, and keeps the id for the foreign keys.
+// Soft deletion keeps the id for foreign keys and sends a deleted_at marker
+// with the anonymised profile. Stale replication can overwrite this marker;
+// the application does not implement version-based conflict resolution.
 async function deleteAccount(userId) {
   const pool = await getPool();
 
@@ -696,20 +706,23 @@ async function createNotification({ recipientEmail, subject, body, relatedBookin
     );
 }
 
-async function listNotifications() {
+async function listNotifications(recipientEmail) {
   const pool = await getPool();
   const result = await pool
     .request()
+    .input('recipientEmail', sql.NVarChar, recipientEmail)
     .query(
       `SELECT id, recipient_email, subject, body, related_booking_id, status, created_at, origin_cloud
        FROM notifications
+       WHERE recipient_email = @recipientEmail
        ORDER BY created_at DESC`
     );
   return result.recordset;
 }
 
-// resync after a cloud has been down. resends everything; /replicate/*
-// upserts, so only the missed rows get added.
+// Resync after a cloud has been down. User/event/booking upserts replay all
+// rows and can overwrite existing values; concurrent writes have no version
+// ordering or automatic conflict resolution.
 async function pushToPeer(path, payload) {
   if (!AWS_BASE_URL) return false;
   try {

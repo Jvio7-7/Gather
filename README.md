@@ -10,7 +10,7 @@
 
 Gather is a Next.js event registration and booking application backed by two independently deployed serverless APIs. It uses AWS and Azure together, with health-aware DNS routing, application-level data replication, and automated recovery after a simulated outage.
 
-The primary engineering goal was to build and operate the infrastructure, rather than to deliver a production-grade booking application.
+The engineering focus is operating the infrastructure, automating delivery, and verifying recovery across two clouds.
 
 - **Infrastructure as code:** five independent Terraform stacks, remote state and separate infrastructure/application deployment ownership.
 - **Resilience:** dual authoritative DNS, weighted active-active API routing, health checks, automatic failover and failback.
@@ -61,18 +61,20 @@ DNS selects an endpoint; it does not proxy HTTP traffic. Both APIs serve the sam
 ## CI/CD and infrastructure management
 
 ```mermaid
-flowchart LR
-    PR[Pull request] --> CI[Unit tests / typecheck / static build / Terraform validation]
-    CI --> Merge[Merge into main]
-    Merge --> AWS[Deploy AWS frontend and changed Lambda packages]
-    Merge --> Azure[Deploy Azure Functions and frontend]
-    Manual[Manual IaC workflow] --> Plan[Terraform plan and destructive-change guard]
-    Plan --> Apply[Explicitly confirmed apply]
+flowchart TB
+    PR[Pull request] --> Checks[Tests / typecheck / static build / Terraform validation]
+    Main[Push to main] --> Checks
+    Checks -->|Successful main run| AWS[Deploy AWS frontend and changed Lambda packages]
+    Checks -->|Successful main run| Azure[Deploy Azure Functions and frontend]
+    Manual[Manual request with operation and confirmation] --> Plan[Fresh plan and destructive-change guard]
+    Plan -->|Apply requested at dispatch| Apply[Apply saved plan]
 ```
 
 The [CI workflow](.github/workflows/ci.yml) validates all five Terraform stacks without cloud credentials. Cloud deployment jobs run on `main` rather than on pull requests; Azure deployment requires the corresponding enable flags. AWS Lambda function code is deployed separately from Terraform (which still owns the infrastructure and Lambda Layer).
 
-The [manual Terraform workflow](.github/workflows/terraform-manual.yml) uses a saved plan, explicit apply confirmation, and a guard that rejects destructive changes by default. It is separate from application CD.
+The [manual Terraform workflow](.github/workflows/terraform-manual.yml) uses a saved plan, explicit apply confirmation, and a guard that rejects destructive changes by default. Confirmation is supplied when starting the run; there is no separate approval after that run creates its plan. The workflow explicitly loads its stack JSON with `-var-file`, so those inputs override the checked-in public deployment settings. It is separate from application CD.
+
+Changes to `lambda/layer/nodejs/` require an AWS Terraform apply to publish and attach the new Layer; a `main` push deploys handler ZIPs but does not publish Layers. Function environment changes, including JWT configuration, are also owned by Terraform.
 
 ## Repository structure
 
@@ -96,7 +98,7 @@ evaluation/              Unit, integration, load and resilience tests
 
 ## Getting started
 
-**Prerequisites:** Node.js 22, npm, Python 3.11, Terraform 1.13.5 (CI version), AWS CLI and Azure CLI for cloud operations. PowerShell is used for the local deployment and evaluation scripts.
+**Prerequisites:** Node.js 22, npm, Python 3.11, Terraform 1.13.5 (CI version), AWS CLI and Azure CLI for cloud operations. PowerShell is used for the local deployment and evaluation scripts. The static frontend uses Next.js 16 and React 19.
 
 From the repository root:
 
@@ -104,11 +106,17 @@ From the repository root:
 npm ci
 npm ci --prefix lambda/layer/nodejs --omit=dev
 npm run test:unit
-$env:NEXT_PUBLIC_API_BASE_URL = 'https://example.invalid'
 npm run build
 ```
 
-For local UI development, copy [.env.example](.env.example) to `.env.local`, set `NEXT_PUBLIC_API_BASE_URL` to your test API, and run `npm run dev`. The build above uses a placeholder endpoint and does not require an active backend.
+These commands check the application and static export without requiring an active backend. For a working UI, copy [.env.example](.env.example) to `.env.local`, set `NEXT_PUBLIC_API_BASE_URL` to your test API, and run `npm run dev`. A value already set in the shell takes precedence over `.env.local`; clear any old test override before relying on that file:
+
+```powershell
+Remove-Item Env:NEXT_PUBLIC_API_BASE_URL -ErrorAction SilentlyContinue
+npm run dev
+```
+
+After building with the intended API URL, `npm start` (or `npm run preview`) serves `out/` at `http://127.0.0.1:3000` using Python's local static server. Rebuild after changing a `NEXT_PUBLIC_` value: it is embedded in the exported JavaScript. Production hosting remains S3/CloudFront or Azure Storage.
 
 To prepare AWS Lambda packages and check the infrastructure source:
 
@@ -119,15 +127,17 @@ terraform fmt -check -recursive terraform
 
 ### Reproducing the deployment
 
-This repository includes the deployed environment's public hostnames and domain settings. It is not a one-command deployment to an arbitrary account. Review and replace environment-specific values before planning a new deployment.
+This is a phased deployment checklist. The repository includes public settings for the deployed environment in `terraform/global/deployment.auto.tfvars` and `terraform/frontend-aws/deployment.auto.tfvars`. For a new environment, use an explicitly selected input file (`terraform plan -var-file=bootstrap.tfvars ...`) to override those settings. Copying an example to `terraform.tfvars` alone does not override `*.auto.tfvars`. Using another domain also requires updating the zone-name validation, Azure hostname binding and domain-scoped certificate scripts. Review environment-specific values before planning.
 
 1. Configure cloud authentication, remote state storage, and stack-specific inputs. Start with the `terraform.tfvars.example` files in each applicable stack. Never commit populated secret files.
-2. Provision AWS and Azure backend resources, then initialize their **empty** databases with the matching scripts in [`sql/`](sql/). The schema scripts refuse to initialize existing Gather tables; they are not schema migration tools. Bootstrap peer URLs and use matching JWT and replication secrets on both sides.
-3. Provision the two frontend stacks. Create the global DNS zones and ACM validation records with service routing disabled. The checked-in `global` auto.tfvars represents the finished deployment, not the initial bootstrap configuration. For a fresh AWS deployment, disable the custom API domain (`api_custom_domain = null`) until ACM has issued its certificate; clear the CloudFront custom-domain inputs until its certificate is ready. The Azure hostname binding also requires the ownership TXT record first.
-4. Import the provider-created apex NS records before enabling their Terraform management. Set registrar delegation, complete certificate validation, configure both API hostname bindings and TLS, then activate global routing and recovery. The Azure certificate script and mirrored DNS challenge plugin are in [`scripts/`](scripts/); upload/bind the resulting PFX outside Terraform and renew it before expiry.
+2. Provision the backend resources in phases. For a fresh AWS deployment, set `api_custom_domain = null` until ACM issues its certificate. For a **new Azure environment with empty state**, first create the Function App and its dependencies, then obtain its `customDomainVerificationId`; the full Azure stack includes a hostname binding that needs the DNS ownership TXT first. A one-time targeted plan for `azurerm_function_app_flex_consumption.main` can bootstrap that dependency. Follow it with a full Azure plan/apply once the DNS prerequisites in step 3 are ready; targeting is not the normal update workflow. Configure matching JWT/replication secrets and direct peer URLs on both clouds.
+3. Provision the frontend stacks, clearing CloudFront custom-domain inputs until its certificate is ready. The Azure frontend stack also creates the DNS resource group. In `global`, explicitly disable `manage_apex_ns`, service routing and automatic recovery for initial bootstrap; set the new Function App's verification ID. Create both zones, ACM validation records and the mirrored `asuid.api` TXT. Set registrar delegation and verify TXT visibility before the full Azure apply creates the hostname binding. After the full backend applies and database network access are ready, initialize only the **empty** databases using the matching scripts in [`sql/`](sql/). The schemas reject existing Gather tables and are not migration tools. The checked-in `deployment.auto.tfvars` files describe the finished environment and must be overridden for bootstrap.
+4. Import the provider-created apex NS records before enabling their Terraform management. Complete certificate validation, configure both API hostname bindings and TLS, then activate global routing and recovery. The Azure certificate script and mirrored DNS challenge plugin are in [`scripts/`](scripts/); upload/bind the resulting PFX outside Terraform and renew it before expiry.
 5. Configure GitHub OIDC identities, environment-specific variables and secrets using the names in [the workflow files](.github/workflows). Both frontend API variables (`API_BASE_URL` and `AZURE_API_BASE_URL`) should point to the shared API; `AWS_API_DIRECT_URL` should point to the direct AWS endpoint. For manual IaC, provide the relevant stack JSON inputs and state storage configuration; review the effective plan and the global enable flag before applying.
 
 The `aws`, `frontend-aws` and `global` stacks use distinct S3 keys under `gather/`. The `azure` and `frontend-azure` stacks use separate Azure Blob state keys. Existing state must be preserved; do not initialize against an unrelated state key or run a blind apply. Running Terraform validation in CI does not provision resources.
+
+For an existing deployment, use normal full plans against its current state. The fresh-environment bootstrap steps above are not part of routine updates. Optional root-level frontend deployment scripts stop on CLI errors; the Azure script uploads without deleting the existing site first. Static uploads can still be partial if interrupted, so rerun a failed upload after resolving its cause.
 
 ## Validation results
 
@@ -147,6 +157,8 @@ The public frontend returned HTTP 200, both Traffic Manager endpoints reached `O
 The final test covers **one controlled failure in each direction**, not a complete region outage or statistical RTO/RPO measurement. In the AWS scenario only the health and user-replication Lambda paths were throttled; the Azure scenario stopped its Function App.
 
 For test commands and scope, see [Evaluation](evaluation/README.md). Historical k6 summaries are retained separately and must not be interpreted as fresh results for the current deployment.
+
+The local regression suite additionally checks authenticated notification isolation, retry after an initial Azure SQL connection failure, cancellation/date checks during booking, frontend loading failures, and recovery-trigger failure responses. It uses mocked databases, cloud calls and timers; these tests complement the recorded deployment trials.
 
 ## Engineering limitations
 

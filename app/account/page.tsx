@@ -41,6 +41,9 @@ export default function AccountPage() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [myEvents, setMyEvents] = useState<MyEventRecord[]>([]);
   const [myBookings, setMyBookings] = useState<MyBookingRecord[]>([]);
+  const [notificationsError, setNotificationsError] = useState('');
+  const [eventsError, setEventsError] = useState('');
+  const [bookingsError, setBookingsError] = useState('');
 
   const [nameForm, setNameForm] = useState('');
   const [nameSaving, setNameSaving] = useState(false);
@@ -68,26 +71,47 @@ export default function AccountPage() {
 
   function refreshNotifications() {
     if (!token || !API_BASE_URL) return;
-    fetch(`${API_BASE_URL}/notifications`)
-      .then((res) => res.json())
-      .then((data) => setNotifications(Array.isArray(data) ? data : []))
-      .catch(() => {});
+    setNotificationsError('');
+    fetch(`${API_BASE_URL}/notifications`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load activity.');
+        return res.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error('Invalid activity response.');
+        setNotifications(data);
+      })
+      .catch(() => setNotificationsError('Could not load your activity. Please refresh the page to try again.'));
   }
 
   function refreshMyEvents() {
     if (!token || !API_BASE_URL) return;
+    setEventsError('');
     fetch(`${API_BASE_URL}/users/me/events`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => res.json())
-      .then((data) => setMyEvents(Array.isArray(data) ? data : []))
-      .catch(() => {});
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load events.');
+        return res.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error('Invalid events response.');
+        setMyEvents(data);
+      })
+      .catch(() => setEventsError('Could not load your events. Please refresh the page to try again.'));
   }
 
   function refreshMyBookings() {
     if (!token || !API_BASE_URL) return;
+    setBookingsError('');
     fetch(`${API_BASE_URL}/users/me/bookings`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => res.json())
-      .then((data) => setMyBookings(Array.isArray(data) ? data : []))
-      .catch(() => {});
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load bookings.');
+        return res.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error('Invalid bookings response.');
+        setMyBookings(data);
+      })
+      .catch(() => setBookingsError('Could not load your bookings. Please refresh the page to try again.'));
   }
 
   useEffect(() => {
@@ -166,9 +190,13 @@ export default function AccountPage() {
   async function handleCancelEvent(id: string) {
     if (!confirm('Cancel this event? Everyone who\u2019s booked will have their booking cancelled too, and anyone who paid will get a refund notification.')) return;
     try {
-      await fetch(`${API_BASE_URL}/events/${id}/cancel`, { method: 'POST', headers: authHeaders() });
+      const res = await fetch(`${API_BASE_URL}/events/${id}/cancel`, { method: 'POST', headers: authHeaders() });
+      if (!res.ok) throw new Error('Event cancellation failed.');
       refreshMyEvents();
-    } catch (err) {
+      refreshMyBookings();
+      refreshNotifications();
+    } catch {
+      alert('Could not cancel the event. Please try again.');
     }
   }
 
@@ -198,9 +226,12 @@ export default function AccountPage() {
   async function handleCancelBooking(id: string) {
     if (!confirm('Cancel this booking?')) return;
     try {
-      await fetch(`${API_BASE_URL}/bookings/${id}/cancel`, { method: 'POST', headers: authHeaders() });
+      const res = await fetch(`${API_BASE_URL}/bookings/${id}/cancel`, { method: 'POST', headers: authHeaders() });
+      if (!res.ok) throw new Error('Booking cancellation failed.');
       refreshMyBookings();
-    } catch (err) {
+      refreshNotifications();
+    } catch {
+      alert('Could not cancel the booking. Please try again.');
     }
   }
 
@@ -285,7 +316,9 @@ export default function AccountPage() {
       <div className="sectionHead">
         <h2 className="sectionTitle">Events you're hosting</h2>
       </div>
-      {myEvents.length === 0 ? (
+      {eventsError ? (
+        <div className="alert alertError" role="alert">{eventsError}</div>
+      ) : myEvents.length === 0 ? (
         <div className="emptyState">You haven't hosted anything yet.</div>
       ) : (
         <div className="card" style={{ marginBottom: 20 }}>
@@ -319,7 +352,9 @@ export default function AccountPage() {
       <div className="sectionHead">
         <h2 className="sectionTitle">Your bookings</h2>
       </div>
-      {myBookings.length === 0 ? (
+      {bookingsError ? (
+        <div className="alert alertError" role="alert">{bookingsError}</div>
+      ) : myBookings.length === 0 ? (
         <div className="emptyState">No bookings yet.</div>
       ) : (
         <div className="card" style={{ marginBottom: 20 }}>
@@ -352,7 +387,9 @@ export default function AccountPage() {
       <div className="sectionHead">
         <h2 className="sectionTitle">Activity</h2>
       </div>
-      {myNotifications.length === 0 ? (
+      {notificationsError ? (
+        <div className="alert alertError" role="alert">{notificationsError}</div>
+      ) : myNotifications.length === 0 ? (
         <div className="emptyState">
           Nothing here yet. Book something and you&apos;ll see updates show up here.
         </div>

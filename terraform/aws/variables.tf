@@ -29,7 +29,7 @@ variable "project_name" {
 }
 
 variable "azure_base_url" {
-  description = "Azure Function App base URL including /api, e.g. https://your-azure-function.azurewebsites.net"
+  description = "Direct Azure Function App base URL without an /api suffix, e.g. https://your-azure-function.azurewebsites.net"
   type        = string
 }
 

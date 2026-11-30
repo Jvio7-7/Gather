@@ -1,4 +1,4 @@
-# STEP 76C — Dual-authoritative DNS co-hosting.
+# Dual-authoritative DNS co-hosting.
 # Disabled during DNS zone creation. Enable only with both existing NS record sets imported.
 # Import both existing apex NS record sets before applying.
 # Do not change registrar delegation until both zones are verified.
