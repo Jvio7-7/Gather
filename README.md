@@ -150,7 +150,9 @@ For an existing deployment, use normal full plans against its current state. The
 
 ## Validation results
 
-The rebuilt environment was validated on **2026-11-29** using controlled outage simulations. The recorded results below are from the final deployment test logs, not a new benchmark run.
+### Backend outage and recovery (2026-11-29)
+
+The rebuilt backend was validated on **2026-11-29** using controlled outage simulations. The recorded results below are from the final deployment test logs, not a new benchmark run.
 
 | Test | Azure outage | AWS outage |
 | --- | :---: | :---: |
@@ -163,13 +165,37 @@ The rebuilt environment was validated on **2026-11-29** using controlled outage 
 
 The then-current public frontend returned HTTP 200, both API Traffic Manager endpoints reached `Online`, and the application CI/CD pipeline completed successfully for both clouds (unit tests, build, Terraform validation and four deployment jobs). This predates the SWA frontend migration.
 
-The final test covers **one controlled failure in each direction**, not a complete region outage or statistical RTO/RPO measurement. In the AWS scenario only the health and user-replication Lambda paths were throttled; the Azure scenario stopped its Function App.
+The backend test covers **one controlled failure in each direction**, not a complete region outage or statistical RTO/RPO measurement. In the AWS scenario only the health and user-replication Lambda paths were throttled; the Azure scenario stopped its Function App.
 
 For test commands and scope, see [Evaluation](evaluation/README.md). Historical k6 summaries are retained separately and must not be interpreted as fresh results for the current deployment.
 
 ### Frontend active-active migration (2026-12-06)
 
-The new Azure Static Web Apps frontend was deployed and bound to `www.gather-up.ca` using mirrored TXT validation. Direct HTTPS with the shared hostname succeeded on both clouds; six page responses matched byte-for-byte after publishing the same S3 export to SWA. Both frontend Route 53 health checks reported HTTP 200 from their observed probes, and both web Traffic Manager endpoints were `Online` with weight 50. A 20-query sample at a Route 53 authoritative server returned AWS 5 times and Azure 15 times; Azure DNS returned the web Traffic Manager hostname, and the shared public site returned HTTP 200. These observations establish configured steady-state frontend routing, not an exact traffic ratio or a measured frontend outage/failback result. The new shared-artifact CD and frontend failover trial must be verified separately.
+The new Azure Static Web Apps frontend was deployed and bound to `www.gather-up.ca` using mirrored TXT validation. Direct HTTPS with the shared hostname succeeded on both clouds; six page responses matched byte-for-byte after publishing the same S3 export to SWA. Both frontend Route 53 health checks reported HTTP 200 from their observed probes, and both web Traffic Manager endpoints were `Online` with weight 50. A 20-query sample at a Route 53 authoritative server returned AWS 5 times and Azure 15 times; Azure DNS returned the web Traffic Manager hostname, and the shared public site returned HTTP 200. These observations establish configured steady-state frontend routing, not an exact traffic ratio.
+
+### Shared frontend release verification (2026-12-06)
+
+The [main CI/CD run](https://github.com/Jvio7-7/Gather/actions/runs/47682631639) completed all seven jobs successfully: 54 unit and regression tests passed, all five Terraform stacks validated, and all four cloud deployment jobs succeeded. One static export artifact was published and deployed to both frontends without independent rebuilds. The [release verification job](https://github.com/Jvio7-7/Gather/actions/runs/47682631639/job/146187641931) reported **106/106 endpoint-file checks passed on the first attempt** (53 exported pages/assets per cloud, compared against the shared artifact over HTTPS).
+
+### Frontend DNS failover and failback (2026-12-06)
+
+Both directions of the controlled [frontend probe-fault test](evaluation/frontend-failover.ps1) reported `FINAL PASS`. The script changes only the target frontend's Route 53 probe path and Traffic Manager endpoint probe Host header to elicit HTTP errors. It then restores the original probe settings. Neither hosting service is stopped; DNS weights, backend resources and database data are unchanged.
+
+| Observed check | AWS probe fault | Azure probe fault |
+| --- | --- | --- |
+| Both monitors healthy before injection | PASS | PASS |
+| Target Route 53 probes successful | 0/16 | 0/16 |
+| Target Traffic Manager endpoint | Degraded | Degraded |
+| Surviving Route 53 probes / Traffic Manager | 16/16 / Online | 16/16 / Online |
+| Route 53 survivor-only DNS responses | 10/10 Azure | 10/10 AWS |
+| Traffic Manager survivor-only DNS responses | 10/10 Azure | 10/10 AWS |
+| Direct surviving frontend and public HTTPS | HTTP 200 | HTTP 200 |
+| Original probe settings restored | PASS | PASS |
+| Both monitors healthy after restore | 16/16 each / Online | 16/16 each / Online |
+| Both DNS planes return both frontends again | PASS | PASS |
+| Final result | FINAL PASS | FINAL PASS |
+
+Each survivor-only DNS result was observed in two consecutive ten-query samples per routing plane. Both trials verified automatic health-based DNS endpoint exclusion and failback after the probes were restored. They do not demonstrate a hosting-service or region outage, continuous end-user availability, or measured frontend RTO. See [Evaluation](evaluation/README.md#frontend-dns-failover-and-failback) for commands and test scope.
 
 The local regression suite additionally checks authenticated notification isolation, retry after an initial Azure SQL connection failure, cancellation/date checks during booking, frontend loading failures, and recovery-trigger failure responses. It uses mocked databases, cloud calls and timers; these tests complement the recorded deployment trials.
 
@@ -177,7 +203,7 @@ The local regression suite additionally checks authenticated notification isolat
 
 - Application-level replication is best effort. Independent writes can conflict or temporarily diverge; no globally serializable database, guaranteed zero data loss, or complete conflict resolution is claimed.
 - Recovery is alert-driven and DNS failover is cache-dependent. The two monitoring paths have different evaluation intervals. User recovery was demonstrated, not every data type under every failure condition.
-- Frontend probes use direct hostnames and do not fully validate shared-host TLS or every asset. SWA certificate renewal under the weighted multi-provider DNS configuration has not been demonstrated; monitor the public certificate and each origin. The registrar's four-NS limit and manually renewed Azure API TLS certificate are additional availability constraints. Separate frontend deployments are not an atomic cross-cloud release.
+- Frontend failover trials inject probe failures rather than stop hosting services. Frontend probes use direct hostnames and do not fully validate shared-host TLS or every asset. SWA certificate renewal under the weighted multi-provider DNS configuration has not been demonstrated; monitor the public certificate and each origin. The registrar's four-NS limit and manually renewed Azure API TLS certificate are additional availability constraints. Separate frontend deployments are not an atomic cross-cloud release.
 - The repository is a lab configuration. RDS is private and encrypted at rest, but the AWS database client does not verify the server certificate, Azure SQL permits Azure-service network access, and Terraform state can contain secrets. The recovery webhook uses a query-string secret.
 - Payments are simulated and the payment endpoint is not production-hardened. Do not enter real payment data or use this application for real bookings.
 - Remote state, `.env` files, credentials, populated secret tfvars, generated archives and private certificates must stay out of source control. Protect state access and review cloud costs before provisioning.

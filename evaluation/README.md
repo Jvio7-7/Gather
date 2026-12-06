@@ -27,7 +27,24 @@ For a local verification with the exact export deployed to both clouds (not a se
 python scripts/verify_frontend_release.py --root out --public-host www.gather-up.ca --aws-host d3nzov0whmpkee.cloudfront.net --azure-host happy-flower-084b58b00.5.azurestaticapps.net
 ```
 
-This is distinct from a frontend failover/failback trial. The December 6 steady-state DNS and HTTPS checks passed; they do not establish how the frontend behaves during an actual outage.
+The [2026-12-06 CI/CD run](https://github.com/Jvio7-7/Gather/actions/runs/47682631639/job/146187641931) recorded 106/106 endpoint-file checks passed on the first attempt (53 pages/assets per endpoint). Release verification is distinct from the probe-fault test below.
+
+## Frontend DNS failover and failback
+
+[`frontend-failover.ps1`](frontend-failover.ps1) validates automatic frontend DNS routing changes using controlled health-probe failures. It checks both Route 53 and Traffic Manager, confirms the survivor-only DNS answers in two consecutive ten-query samples per routing plane, checks the surviving frontend and public HTTPS, restores the original probe settings, and verifies both endpoints are healthy and eligible again.
+
+**Run only against the Gather lab deployment.** The script checks the configured cloud account/subscription, frontend endpoints, weighted records and health checks before making changes. It temporarily sets a missing path on the selected Route 53 health check and an invalid Host header on the selected Traffic Manager endpoint. This affects public DNS routing while probes are failing. It does not stop either hosting service, change DNS weights, modify deployed files, or touch API/database resources. The script attempts to restore the original probe configuration in `finally`; do not force-stop it or run Terraform applies or deployments concurrently. If restoration fails, inspect the selected web health check (original resource path `/`) and web Traffic Manager endpoint (original custom headers empty) immediately.
+
+From the repository root:
+
+```powershell
+.\evaluation\frontend-failover.ps1 -DownCloud AWS -AllowProbeFaults
+.\evaluation\frontend-failover.ps1 -DownCloud Azure -AllowProbeFaults
+```
+
+Run one direction at a time after both frontends are healthy. Both directions reported `FINAL PASS` on **2026-12-06**. In each trial, the affected Route 53 health check reached 0/16 successful probes and its Traffic Manager endpoint became `Degraded`; both DNS planes returned only the surviving frontend in the recorded samples, and direct survivor/public HTTPS checks returned 200. After probe restoration, both clouds returned to 16/16 successful observations and `Online`, and both DNS planes returned both frontend targets again.
+
+These are controlled probe-fault results, not actual hosting shutdowns or measurements of uninterrupted user access or regional outage recovery. See the [recorded validation results](../README.md#frontend-dns-failover-and-failback-2026-12-06).
 
 ## Other evaluation tools
 
