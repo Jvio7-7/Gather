@@ -19,6 +19,9 @@ jobs:
   application:
     name: Unit tests and frontend build
     runs-on: ubuntu-24.04
+    env:
+      # Keep production browser requests on the shared API routing path.
+      API_BASE_URL: https://api.gather-up.ca
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,7 +34,6 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
         env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
           AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
@@ -42,7 +44,7 @@ jobs:
           for key in API_BASE_URL AWS_REGION AWS_S3_BUCKET AWS_CLOUDFRONT_DISTRIBUTION_ID AWS_ROLE_TO_ASSUME SWA_TOKEN; do
             [[ -n "${!key}" ]] || { echo "Missing frontend release setting: $key"; exit 1; }
           done
-          [[ "$API_BASE_URL" == https://* && "$API_BASE_URL" != https://example.invalid ]] || { echo 'API_BASE_URL must be the shared HTTPS API.'; exit 1; }
+          [[ "$API_BASE_URL" == https://* && "$API_BASE_URL" != https://example.invalid ]] || { echo 'API_BASE_URL must be an HTTPS API URL.'; exit 1; }
       - name: Install app and Lambda test dependencies
         run: |
           npm ci --include=dev
@@ -54,7 +56,7 @@ jobs:
       - name: Build Next.js static export
         run: npm run build
         env:
-          NEXT_PUBLIC_API_BASE_URL: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.API_BASE_URL || 'https://example.invalid' }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && env.API_BASE_URL || 'https://example.invalid' }}
           NEXT_TELEMETRY_DISABLED: '1'
       - name: Package the single frontend release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

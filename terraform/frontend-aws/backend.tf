@@ -1,5 +1,4 @@
-# Uses the same pre-created state bucket as the AWS backend,
-# but a DIFFERENT key to keep these two Terraform stacks isolated.
+# Keep frontend state separate from backend state in the shared S3 bucket.
 terraform {
   backend "s3" {
     bucket       = "" # Provided during terraform init via -backend-config

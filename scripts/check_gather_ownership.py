@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Check that all Gather Lambda code updates are managed outside Terraform.
-
-No mutation or cloud access; run before enabling Lambda CD.
-"""
+"""Check that CI/CD owns code updates for the 23 application Lambda functions."""
 import re
 from pathlib import Path
 

@@ -1,5 +1,4 @@
-# 50/50 weighted, both clouds serve traffic normally. if either health
-# check fails, Route 53 stops returning that one automatically
+# Weighted API routing excludes an unhealthy target while a healthy target remains.
 
 resource "aws_route53_record" "api_aws" {
   count = var.enable_api_routing ? 1 : 0

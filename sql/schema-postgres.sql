@@ -1,7 +1,5 @@
--- Gather AWS PostgreSQL first-time initialization (from schema-postgres.sql)
--- For a NEW EMPTY database only. Does NOT drop data.
--- Run in psql; all table creations are one transaction.
--- Do not use this script as an ongoing schema migration mechanism.
+-- Initialize a new, empty Gather database with psql in one transaction.
+-- Refuses existing Gather tables; use migrations for an existing database.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL search_path TO public;
@@ -18,10 +16,7 @@ BEGIN
 END;
 $$;
 
--- UUIDs instead of SERIAL - two clouds writing independently would
--- eventually generate the same auto-increment ID for different rows.
-
-
+-- UUIDs avoid collisions between independent cloud writers.
 CREATE TABLE users (
   id UUID PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
@@ -34,9 +29,7 @@ CREATE TABLE users (
   origin_cloud VARCHAR(10) NOT NULL DEFAULT 'aws'
 );
 
--- cancelled_at is a soft delete: hard-deleting an event with bookings
--- against it would violate the foreign keys, and a cancellation is then
--- just another field to replicate.
+-- Replicate cancellations without breaking booking foreign keys.
 CREATE TABLE events (
   id UUID PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES users(id),
@@ -71,8 +64,7 @@ CREATE TABLE payments (
   origin_cloud VARCHAR(10) NOT NULL DEFAULT 'aws'
 );
 
--- activity log shown on the account page. not replicated - it records what
--- happened on this cloud, it isn't shared state.
+-- Account activity is local to each cloud and is not replicated.
 CREATE TABLE notifications (
   id UUID PRIMARY KEY,
   recipient_email VARCHAR(255) NOT NULL,

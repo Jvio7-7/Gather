@@ -1,5 +1,4 @@
-# /health runs a SELECT 1 against the db, so it checks the db too, not
-# just whether the function responds
+# /health runs SELECT 1 to check database connectivity.
 
 resource "aws_route53_health_check" "aws_endpoint" {
   count = var.enable_api_routing ? 1 : 0

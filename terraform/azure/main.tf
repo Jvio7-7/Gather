@@ -41,14 +41,11 @@ resource "azurerm_storage_account" "main" {
   account_replication_type = "LRS"
 }
 
-# azure is sometimes slow to make new resources actually readable,
-# so give it a bit before anything else tries to use this
+# Wait for storage provisioning before creating the deployment container.
 resource "time_sleep" "wait_storage" {
   depends_on      = [azurerm_storage_account.main]
   create_duration = "30s"
 }
-
-# FC1 = Flex Consumption plan, scales to zero by default
 
 resource "azurerm_service_plan" "main" {
   name                = "${var.project_name}-plan"
@@ -66,8 +63,6 @@ resource "azurerm_storage_container" "function_deployments" {
   depends_on            = [time_sleep.wait_storage]
 }
 
-# Azure Functions Flex Consumption (FC1), Node.js 22.
-# Existing Azure SQL, Resource Group, Storage Account and remote state remain intact.
 resource "azurerm_function_app_flex_consumption" "main" {
   name                = "${var.project_name}-func-${random_string.suffix.result}"
   resource_group_name = azurerm_resource_group.main.name
@@ -125,8 +120,7 @@ resource "azurerm_mssql_database" "main" {
   depends_on  = [time_sleep.wait_sql_server]
 }
 
-# lets the Function App reach the SQL server (no fixed outbound IP
-# on the default serverless configuration, no fixed outbound IP is assumed)
+# Permit Azure-service network access for the Function App.
 resource "azurerm_mssql_firewall_rule" "allow_azure_services" {
   name             = "AllowAzureServices"
   server_id        = azurerm_mssql_server.main.id

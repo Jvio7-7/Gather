@@ -133,7 +133,6 @@ function BookForm() {
         setError('Your booking was submitted, but its confirmation could not be read. Check your account before trying again.');
         return;
       }
-      // free events skip the payment step entirely - nothing to charge
       if (selectedEvent.price > 0) {
         router.push(`/payment?bookingId=${encodeURIComponent(data.id)}&amount=${selectedEvent.price}`);
       } else {
@@ -182,9 +181,6 @@ function BookForm() {
         {error && <div className="alert alertError">{error}</div>}
         {full && <div className="alert alertError">This event is full.</div>}
 
-        {/* name/email come from the logged-in account and aren't
-            editable here on purpose - a booking should always reflect
-            who actually made it */}
         <div className="field">
           <label>Your name</label>
           <div className="summaryBox" style={{ marginBottom: 0 }}>

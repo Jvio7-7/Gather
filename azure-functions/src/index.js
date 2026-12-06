@@ -1,8 +1,6 @@
 
 'use strict';
 
-// Register all Gather Azure Functions
-
 require('./functions/bookEvent');
 require('./functions/cancelBooking');
 require('./functions/cancelEvent');

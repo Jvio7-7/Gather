@@ -1,5 +1,5 @@
 variable "azure_region" {
-  description = "Azure region to deploy into (constrained to student subscription's allowed list; paired with AWS ap-southeast-1 for geographic parity)"
+  description = "Azure region for backend resources"
   type        = string
   default     = "southeastasia"
 }

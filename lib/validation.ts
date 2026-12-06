@@ -1,5 +1,4 @@
-// mirrors lambda/layer/nodejs/auth.js's validatePassword exactly - this
-// is just for immediate UI feedback, the backend enforces the real rule
+// Mirror the backend password rules for immediate UI feedback.
 export function validatePasswordClient(password: string): string | null {
   if (password.length < 12 || password.length > 24) {
     return 'Password must be 12-24 characters long';

@@ -41,7 +41,5 @@ jobs:
           api_location: ''
           output_location: ''
           skip_app_build: true
-          skip_api_build: true
-          production_branch: main
       - name: Record deployment
         run: echo 'Azure Static Web Apps shared release deployed without rebuilding.' >> "$GITHUB_STEP_SUMMARY"

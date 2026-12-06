@@ -29,8 +29,7 @@ export default function NewEventPage() {
     }
   }, [authLoading, user, router]);
 
-  // if the date is today, set the time input's min to now (also re-checked
-  // on submit since browsers don't enforce min on time inputs)
+  // Limit today's time choices and recheck before submitting.
   const minTime = useMemo(() => {
     if (date !== minDate) return undefined;
     const now = new Date();
@@ -38,8 +37,7 @@ export default function NewEventPage() {
     return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }, [date, minDate]);
 
-  // if switching back to today makes the previously-picked time earlier than
-  // now, clear it rather than silently submit a stale value
+  // Clear a time that becomes invalid when the selected date changes.
   useEffect(() => {
     if (time && minTime && time < minTime) {
       setTime('');
@@ -73,8 +71,8 @@ export default function NewEventPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          // build a Date from the local parts and send as UTC ISO
           title,
+          // Convert the local date and time to UTC.
           date: new Date(`${date}T${time}:00`).toISOString(),
           location,
           capacity: Number(capacity),
@@ -117,7 +115,7 @@ export default function NewEventPage() {
           />
         </div>
 
-        <div className="paymentRow" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="paymentRow">
           <div className="field">
             <label htmlFor="date">Date</label>
             <input

@@ -129,7 +129,7 @@ function PaymentForm() {
           <span className="fieldHint">Any number works - one ending in 0000 will be declined, for testing.</span>
         </div>
 
-        <div className="paymentRow" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="paymentRow">
           <div className="field">
             <label htmlFor="expiry">Expiry</label>
             <input

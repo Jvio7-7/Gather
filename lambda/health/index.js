@@ -1,7 +1,6 @@
 const { Pool } = require('pg');
 
-// actually queries the db, not just "is lambda warm" - matters for
-// the failover test since RDS could be down while lambda itself is fine
+// Include database availability in the routing health signal.
 let pool;
 
 function getPool() {

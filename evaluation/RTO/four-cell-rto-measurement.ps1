@@ -1,26 +1,8 @@
-# measures failover time across the two DNS control planes at once.
-# same idea as measure-rto.ps1 but crosses two kill directions with two
-# resolvers, so one AWS kill gives cells 1+3 and one Azure kill gives 2+4:
-#
-#            | aws kill | azure kill
-#   ---------+----------+-----------
-#   route53  |  cell 1  |  cell 2
-#   tm       |  cell 3  |  cell 4
-#
-# route53 plane: query api.<your-owned-domain> straight at a Route 53 NS.
-# tm plane: query the traffic manager name at its own authoritative servers
-#   (tm*.dns-tm.com) so there's no recursive-resolver cache in the way -
-#   this matches how the route53 plane hits ns-92 directly, so both planes
-#   are observed the same way.
-#
-# aws kill  = throttle the health lambda to 0 (same as the rpo runs)
-# azure kill = az functionapp stop
-# don't ctrl+c mid-run or a cloud can stay killed - it auto-restores and
-# waits for /health 200 before the next trial.
-#
-# records two times per cell:
-#   rto_seconds      = failover  (kill -> killed cloud drops out of DNS = downtime)
-#   failback_seconds = recovery  (restore -> killed cloud reappears in DNS = back to full active/active)
+# Historical experiment: authoritative-DNS failover and failback timing.
+# AWS injection throttles the health Lambda; Azure injection stops the Function App.
+# rto_seconds records injection-to-DNS-exclusion, not end-user downtime.
+# failback_seconds records restore-to-DNS-readmission.
+# This script lacks failure-safe restoration; use final-failover.ps1 for current validation.
 
 $r53ns    = $env:GATHER_ROUTE53_NAMESERVER
 $apiName  = $env:GATHER_API_DOMAIN
@@ -39,19 +21,19 @@ $awsHealthUrl = "$($env:GATHER_AWS_API_BASE)/health"
 $azHealthUrl  = "$($env:GATHER_AZURE_API_BASE)/health"
 
 if (-not $r53ns -or -not $apiName -or -not $tmName -or -not $awsRegion -or -not $azFunc -or -not $azRg -or -not $env:GATHER_AWS_API_BASE -or -not $env:GATHER_AZURE_API_BASE) {
-    throw "Set the GATHER_* environment variables for your NEW account before running."
+    throw "Set the GATHER_* environment variables for the intended test deployment."
 }
 if ($env:GATHER_ALLOW_CHAOS_TESTS -ne "YES") { throw "Destructive test blocked. Set GATHER_ALLOW_CHAOS_TESTS=YES only in a disposable test environment." }
 
 $trials       = 10
-$samples      = 5    # queries per sample (weighted answer returns 1 target each)
-$confirm      = 2    # samples in a row before we trust a state change
+$samples      = 5    # weighted DNS queries per sample
+$confirm      = 2    # consecutive samples required to record a transition
 $pollSec      = 2
 $maxDetectSec = 240
 $baseMaxSec   = 180
-$recoverMaxSec= 420   # failback (health re-detect + DNS re-include) can run longer than a plain health check
+$recoverMaxSec= 420   # includes health detection and DNS readmission
 $cooldownSec  = 20
-$runId        = Get-Date -Format "MMddHHmmss"   # unique tag per run so results don't overwrite
+$runId        = Get-Date -Format "MMddHHmmss"
 $outCsv       = "four-cell-rto-$runId.csv"
 
 function Kill-Aws     { aws lambda put-function-concurrency --region $awsRegion --function-name $awsFunc --reserved-concurrent-executions 0 2>$null | Out-Null }
@@ -67,7 +49,7 @@ function Lookup($name, $server) {
     return (($r | ForEach-Object { "$($_.NameHost) $($_.Name)" }) -join " ")
 }
 
-# sample a plane a few times so we see the full weighted set, not one draw
+# Sample repeated answers because each weighted response contains one target.
 function Sample($name, $server) {
     $aws = $false; $az = $false
     for ($i = 0; $i -lt $samples; $i++) {
@@ -159,9 +141,7 @@ function Run-Kill($dir, $trial) {
     $rt0 = Get-Date
     if ($dir -eq "aws") { Restore-Aws } else { Restore-Azure }
 
-    # failback: time from restore until the killed cloud reappears in each
-    # plane's answer (symmetric to the failover measurement above). /health
-    # must come back too - both as the recovery gate and as a safety check.
+    # Record DNS readmission and require a healthy endpoint before the next trial.
     $url = if ($dir -eq "aws") { $awsHealthUrl } else { $azHealthUrl }
     $hOk = $false
     $r53Fb = $null; $tmFb = $null
@@ -199,8 +179,8 @@ function Run-Kill($dir, $trial) {
         Start-Sleep -Seconds $pollSec
     }
     if (-not $hOk) {
-        Write-Host "  $dir /health never came back - stopping so it doesn't wreck the next trials" -ForegroundColor Red
-        Write-Host "  check the cloud is back by hand, then rerun" -ForegroundColor Red
+        Write-Host "  $dir /health did not recover; stopping further trials" -ForegroundColor Red
+        Write-Host "  Restore and verify the service before rerunning." -ForegroundColor Red
         if ($script:rows.Count -gt 0) { $script:rows | Export-Csv $outCsv -NoTypeInformation -Encoding UTF8 }
         exit 1
     }

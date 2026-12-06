@@ -37,12 +37,10 @@ function validatePassword(password) {
   if (!/[a-z]/.test(password)) return 'Password must include a lowercase letter';
   if (!/[0-9]/.test(password)) return 'Password must include a number';
   if (!/[^A-Za-z0-9]/.test(password)) return 'Password must include a special character';
-  return null; // null = valid
+  return null;
 }
 
-// Guards the internal /replicate/* endpoints, which sit on the same public
-// API Gateway as everything else. Hashing both sides first fixes their
-// length, so timingSafeEqual can't throw and the timing gives nothing away.
+// Hash both secrets to fixed-length buffers before timingSafeEqual.
 function secretsMatch(supplied, expected) {
   if (typeof supplied !== 'string' || typeof expected !== 'string') return false;
   const a = crypto.createHash('sha256').update(supplied).digest();

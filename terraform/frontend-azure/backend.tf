@@ -1,5 +1,5 @@
-# Partially configured backend. Supply storage resource group, account, container,
-# and a unique state key during terraform init (see README.md (deployment section)).
+# Supply the storage resource group, account, container and unique state key
+# during terraform init; see docs/deployment.md.
 terraform {
   backend "azurerm" {}
 }

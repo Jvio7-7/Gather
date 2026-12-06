@@ -4,8 +4,7 @@ import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import vm from 'node:vm';
 
-// Run the deployed handler sources with fake peers and clocks. These tests
-// exercise recovery failures without credentials, cloud calls or real waits.
+// Exercise recovery handlers with fake peers and clocks.
 type AwsOutcome = { status: number; body: string } | { error: string } | { timeout: true }
   | { bodyTimeout: true } | { interrupted: true };
 const complete = { status: 200, body: JSON.stringify({ synced: { failed: 0 } }) };

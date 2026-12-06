@@ -1,10 +1,6 @@
-# Azure-side auto-reconcile. An App Insights availability test pings AWS
-# /health; when AWS recovers, a metric alert fires a webhook to the
-# recovery-reconcile function, which pushes Azure's rows back.
-# Standard tests only run every 5 min, so this side is slower than AWS's 30s.
+# Availability tests check AWS every five minutes. When the alert resolves,
+# the recovery webhook starts reconciliation from Azure to AWS.
 
-# Secret guarding the recovery endpoint. Azure Monitor webhooks cannot send a
-# custom header, so the secret travels in the query string instead.
 variable "recovery_secret" {
   description = "Shared secret guarding the internal recovery-reconcile endpoint"
   type        = string
@@ -39,9 +35,8 @@ resource "azurerm_application_insights_standard_web_test" "aws_health" {
   }
 }
 
-# Action group with a webhook to the recovery-reconcile function. The secret is
-# in the query string because webhooks cannot set custom headers. No /api in
-# the path - host.json sets routePrefix to empty.
+# The webhook uses a query-string secret because it cannot set custom headers.
+# host.json sets an empty routePrefix, so the URL has no /api prefix.
 resource "azurerm_monitor_action_group" "recovery" {
   name                = "${var.project_name}-recovery-ag"
   resource_group_name = azurerm_resource_group.main.name

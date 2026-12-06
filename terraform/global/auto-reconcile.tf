@@ -1,7 +1,5 @@
-# Auto-reconcile when Azure recovers. Route 53 health check for Azure goes
-# ALARM while it's down and OK when it recovers; the OK transition triggers
-# a Lambda (via SNS) that calls the AWS reconcile endpoint, so AWS pushes any
-# writes Azure missed while it was down.
+# When Azure's CloudWatch health alarm returns to OK, SNS invokes Lambda
+# to reconcile missed writes from AWS.
 
 resource "aws_iam_role" "reconcile_trigger" {
   count = var.enable_auto_reconcile ? 1 : 0

@@ -33,7 +33,7 @@ resource "aws_db_instance" "postgres" {
   storage_encrypted      = true
 }
 
-# run build-lambda.ps1 before applying
+# Build the function and layer ZIPs before planning.
 
 resource "aws_lambda_layer_version" "db_layer" {
   layer_name          = "${var.project_name}-db-layer"
@@ -61,19 +61,19 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Required once the functions run inside a VPC: lets Lambda create and delete
-# the elastic network interfaces it uses to attach to the private subnets.
+# Lambda needs network-interface permissions to attach to the private subnets.
 resource "aws_iam_role_policy_attachment" "lambda_vpc" {
   role       = aws_iam_role.lambda_exec.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+# CI/CD deploys application function code. Terraform manages function
+# configuration and the shared Lambda layer.
 resource "aws_lambda_function" "create_event" {
   function_name    = "${var.project_name}-create-event"
   filename         = "${path.module}/../../lambda/events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/events.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -103,7 +103,6 @@ resource "aws_lambda_function" "book_event" {
   filename         = "${path.module}/../../lambda/bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/bookings.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -133,7 +132,6 @@ resource "aws_lambda_function" "list_events" {
   filename         = "${path.module}/../../lambda/list-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/list-events.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -160,7 +158,6 @@ resource "aws_lambda_function" "health" {
   filename         = "${path.module}/../../lambda/health.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/health.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -182,14 +179,13 @@ resource "aws_lambda_function" "health" {
   }
 }
 
-# these receive writes forwarded from Azure, one hop only, no loop
+# Replication receivers apply peer writes without forwarding them again.
 
 resource "aws_lambda_function" "replicate_events" {
   function_name    = "${var.project_name}-replicate-events"
   filename         = "${path.module}/../../lambda/replicate-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-events.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -217,7 +213,6 @@ resource "aws_lambda_function" "replicate_bookings" {
   filename         = "${path.module}/../../lambda/replicate-bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-bookings.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -245,7 +240,6 @@ resource "aws_lambda_function" "replicate_users" {
   filename         = "${path.module}/../../lambda/replicate-users.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-users.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -273,7 +267,6 @@ resource "aws_lambda_function" "reconcile" {
   filename         = "${path.module}/../../lambda/reconcile.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/reconcile.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -297,14 +290,13 @@ resource "aws_lambda_function" "reconcile" {
   }
 }
 
-# jwt_secret has to match terraform/azure exactly
+# Both clouds must use the same JWT signing secret.
 
 resource "aws_lambda_function" "register" {
   function_name    = "${var.project_name}-register"
   filename         = "${path.module}/../../lambda/register.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/register.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -361,7 +353,6 @@ resource "aws_lambda_function" "me" {
   filename         = "${path.module}/../../lambda/me.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/me.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -389,7 +380,6 @@ resource "aws_lambda_function" "forgot_password" {
   filename         = "${path.module}/../../lambda/forgot-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/forgot-password.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -416,7 +406,6 @@ resource "aws_lambda_function" "reset_password" {
   filename         = "${path.module}/../../lambda/reset-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/reset-password.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -446,7 +435,6 @@ resource "aws_lambda_function" "update_profile" {
   filename         = "${path.module}/../../lambda/update-profile.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/update-profile.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -476,7 +464,6 @@ resource "aws_lambda_function" "delete_account" {
   filename         = "${path.module}/../../lambda/delete-account.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/delete-account.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -506,7 +493,6 @@ resource "aws_lambda_function" "change_password" {
   filename         = "${path.module}/../../lambda/change-password.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/change-password.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -536,7 +522,6 @@ resource "aws_lambda_function" "cancel_event" {
   filename         = "${path.module}/../../lambda/cancel-event.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/cancel-event.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -566,7 +551,6 @@ resource "aws_lambda_function" "cancel_booking" {
   filename         = "${path.module}/../../lambda/cancel-booking.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/cancel-booking.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -596,7 +580,6 @@ resource "aws_lambda_function" "my_events" {
   filename         = "${path.module}/../../lambda/my-events.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/my-events.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -624,7 +607,6 @@ resource "aws_lambda_function" "my_bookings" {
   filename         = "${path.module}/../../lambda/my-bookings.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/my-bookings.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -653,7 +635,6 @@ resource "aws_lambda_function" "payments" {
   filename         = "${path.module}/../../lambda/payments.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/payments.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -682,7 +663,6 @@ resource "aws_lambda_function" "replicate_payments" {
   filename         = "${path.module}/../../lambda/replicate-payments.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/replicate-payments.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -711,7 +691,6 @@ resource "aws_lambda_function" "list_notifications" {
   filename         = "${path.module}/../../lambda/list-notifications.zip"
   source_code_hash = filebase64sha256("${path.module}/../../lambda/list-notifications.zip")
 
-  # CI/CD deploys function ZIPs; Terraform still manages function configuration.
   lifecycle {
     ignore_changes = [source_code_hash]
   }
@@ -758,10 +737,7 @@ resource "aws_apigatewayv2_stage" "default" {
     aws_apigatewayv2_route.register,
   ]
 
-  # Request throttling. The default applies to every route and is a ceiling on
-  # overall traffic. The credential-handling routes get much tighter limits,
-  # since those are the ones worth guessing against: a password-guessing run
-  # is slowed to a crawl while a real person signing in is never near the cap.
+  # Use lower route-level rate and burst limits for authentication endpoints.
   default_route_settings {
     throttling_rate_limit  = 50
     throttling_burst_limit = 100

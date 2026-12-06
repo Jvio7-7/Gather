@@ -48,7 +48,7 @@ a {
   }
 }
 
-/* ---------- nav ---------- */
+/* Navigation */
 
 .nav {
   display: flex;
@@ -68,7 +68,6 @@ a {
   color: var(--ink);
 }
 
-/* hamburger, only shows up on narrow screens */
 .navToggle {
   display: none;
   flex-direction: column;
@@ -136,7 +135,7 @@ a {
   border-radius: 999px;
 }
 
-/* ---------- shell / page layout ---------- */
+/* Page layout */
 
 .page {
   min-height: 100vh;
@@ -164,8 +163,6 @@ a {
     padding: 8px 20px 72px;
   }
 
-  /* the five links won't fit across a phone, so hide them behind the
-     hamburger and drop them down as a stack when it's tapped */
   .navToggle {
     display: flex;
   }
@@ -201,7 +198,7 @@ a {
   }
 }
 
-/* ---------- hero ---------- */
+/* Hero */
 
 .hero {
   padding: 56px 0 48px;
@@ -238,7 +235,7 @@ a {
   }
 }
 
-/* ---------- buttons ---------- */
+/* Buttons */
 
 .btn {
   display: inline-flex;
@@ -321,7 +318,7 @@ a {
   width: 100%;
 }
 
-/* ---------- cards & forms ---------- */
+/* Cards and forms */
 
 .card {
   background: var(--card);
@@ -359,8 +356,7 @@ a {
   color: var(--ink);
 }
 
-.field input,
-.field select {
+.field input {
   font-family: var(--font-body);
   font-size: 15px;
   width: 100%;
@@ -374,52 +370,38 @@ a {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Android Chrome sizes date/time inputs to their content instead of filling
-   the field, while iOS Safari adds its own internal padding on top of the
-   width. Resetting the native appearance makes both behave like the text
-   inputs, so all fields line up on either platform. */
+/* Normalize mobile date/time controls to match the other fields. */
 .field input[type="date"],
 .field input[type="time"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   min-width: 0;
-  /* removing the native appearance also removes the height the browser
-     supplied. An empty date or time input has nothing to lay out, so the
-     minimum height is set to match a filled text input: 22px of content
-     plus the 12px padding above and below. */
+  /* Keep empty native controls from collapsing. */
   min-height: 46px;
   line-height: 22px;
   text-align: left;
-}
-
-/* drop the native dropdown chrome and draw our own little arrow so the
-   select matches the text inputs instead of looking like a raw browser box */
-.field select {
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%236b6560' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 14px center;
-  padding-right: 38px;
-}
-
-.field select:disabled {
-  color: #a39d95;
-  cursor: not-allowed;
-  opacity: 0.7;
 }
 
 .field input::placeholder {
   color: #a39d95;
 }
 
-.field input:focus-visible,
-.field select:focus-visible {
+.field input:focus-visible {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(31, 111, 92, 0.14);
+}
+
+.paymentRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 480px) {
+  .paymentRow {
+    grid-template-columns: 1fr;
+  }
 }
 
 .fieldHint {
@@ -462,7 +444,7 @@ a {
   background: var(--success-bg);
 }
 
-/* ---------- section heads ---------- */
+/* Section headings */
 
 .sectionHead {
   display: flex;
@@ -503,7 +485,7 @@ a {
   border-radius: var(--radius);
 }
 
-/* ---------- event card (ticket stub look) ---------- */
+/* Event cards */
 
 .ticketGrid {
   display: grid;
@@ -603,7 +585,7 @@ a {
   line-height: 1;
 }
 
-/* ---------- account page ---------- */
+/* Account page */
 
 .profileHead {
   display: flex;
@@ -653,7 +635,7 @@ a {
   color: #a39d95;
 }
 
-/* ---------- summary box (booking / payment context) ---------- */
+/* Booking and payment summaries */
 
 .summaryBox {
   background: var(--paper);

@@ -10,7 +10,7 @@ variable "zone_name" {
 
   validation {
     condition     = var.zone_name == "gather-up.ca"
-    error_message = "This migration is scoped to gather-up.ca; do not recreate the retired .info zones."
+    error_message = "This deployment is configured for gather-up.ca."
   }
 }
 
@@ -43,7 +43,7 @@ variable "manage_apex_ns" {
 }
 
 variable "enable_web_routing" {
-  description = "Publish www to CloudFront after its custom domain and TLS are ready"
+  description = "Enable web DNS routing and health checks after shared-host TLS is ready"
   type        = bool
   default     = false
 

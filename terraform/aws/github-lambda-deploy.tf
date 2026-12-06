@@ -1,12 +1,10 @@
 
-# Existing GitHub OIDC Provider
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
 data "aws_caller_identity" "current" {}
 
-# GitHub Actions trust policy
 data "aws_iam_policy_document" "lambda_cd_trust" {
   statement {
     effect  = "Allow"
@@ -35,14 +33,12 @@ data "aws_iam_policy_document" "lambda_cd_trust" {
   }
 }
 
-# GitHub Actions Lambda deployment role
 resource "aws_iam_role" "lambda_cd" {
   name = "gather-github-lambda-deploy"
 
   assume_role_policy = data.aws_iam_policy_document.lambda_cd_trust.json
 }
 
-# Permissions limited to Gather Lambda functions
 data "aws_iam_policy_document" "lambda_cd" {
   statement {
     effect = "Allow"

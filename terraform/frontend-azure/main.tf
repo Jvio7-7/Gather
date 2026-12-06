@@ -28,6 +28,7 @@ resource "azurerm_resource_group" "frontend" {
   location = var.azure_region
 }
 
+# Retained legacy static website; public web traffic uses Static Web Apps.
 resource "azurerm_storage_account" "frontend" {
   name                     = "${var.project_name}fe${random_string.suffix.result}"
   resource_group_name      = azurerm_resource_group.frontend.name
@@ -40,6 +41,3 @@ resource "azurerm_storage_account" "frontend" {
     error_404_document = "404.html"
   }
 }
-
-# Retained legacy static website. The public Azure frontend is Static Web Apps
-# (static-web-app.tf), with shared-host routing owned by terraform/global.

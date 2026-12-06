@@ -1,4 +1,4 @@
-# Exclude local dependencies; the Flex deployment action does an Oryx remote build.
+# Exclude local dependencies and settings from Core Tools publish inputs.
 node_modules/
 local.settings.json
 .git/

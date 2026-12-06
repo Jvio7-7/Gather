@@ -1,4 +1,4 @@
-# Global owns both public DNS zones. No external zone lookup or duplicate owner.
+# This stack owns both public DNS zones.
 resource "aws_route53_zone" "main" {
   name    = var.zone_name
   comment = "Gather portfolio public DNS zone (managed in terraform/global)"

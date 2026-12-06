@@ -1,6 +1,6 @@
 export const BULLET = '\u2022';
 
-// Amex (starts 34/37) is 15 digits with a 4-digit code; others are 16/3
+// The demo accepts 15-digit Amex numbers and 16-digit numbers otherwise.
 export function isAmex(digits: string) {
   return /^3[47]/.test(digits);
 }
@@ -22,8 +22,7 @@ export function maskCardDisplay(digits: string) {
   return shown.match(/.{1,4}/g)?.join(' ') || shown;
 }
 
-// rebuild the real digits: keep visible digits, and where a bullet sits pull
-// the original digit back from the previous value by position
+// Restore masked digits from their positions in the previous value.
 export function unmaskCard(shown: string, prev: string) {
   const chars = shown.replace(/ /g, '').split('');
   let real = '';

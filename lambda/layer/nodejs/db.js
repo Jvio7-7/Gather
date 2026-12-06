@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 class ValidationError extends Error {}
 
-// AWS side. Every write: generate a UUID, write to RDS, replicate to Azure.
+// Replicated writes commit locally before contacting the peer.
 // Replication is awaited - Lambda freezes once the handler returns.
 
 let pool;
@@ -146,8 +146,7 @@ async function cancelEvent(eventId, userId) {
   return record;
 }
 
-// upsert, not insert-or-skip - a cancellation on the other cloud needs to
-// update the row here too, not just be ignored because the id already exists
+// Upsert existing events so peer cancellations propagate.
 async function replicateEvent(record) {
   const db = getPool();
   await db.query(
@@ -175,9 +174,8 @@ async function replicateEvent(record) {
 }
 
 
-// The capacity check and the insert share one transaction with the event
-// row locked, so two concurrent bookings can't both claim the last seat.
-// Replication runs after the commit, never while holding the lock.
+// Lock the event while checking capacity and inserting local bookings.
+// Replicate after commit; this lock does not coordinate writes across clouds.
 async function createBooking({ userId, eventId, attendeeName, attendeeEmail }) {
   const db = getPool();
   const client = await db.connect();
@@ -393,10 +391,8 @@ async function updateProfile(userId, { name }) {
   return safe;
 }
 
-// Soft deletion keeps the id for foreign keys, replaces the user's profile
-// fields, and sends a deleted_at marker to the peer. Replication has no
-// version ordering, so this marker is not protected against stale updates.
-// The user's events and bookings are cancelled through the normal paths.
+// Keep foreign keys intact with an anonymised profile and deleted_at marker.
+// Peer replication has no version ordering and can overwrite the marker.
 async function deleteAccount(userId) {
   const db = getPool();
 
@@ -418,13 +414,11 @@ async function deleteAccount(userId) {
     await replicateToAzure('/replicate/bookings', b);
   }
 
-  // read the real email before anonymising, so the activity log (notifications,
-  // keyed by email rather than id) can be cleared for this person too.
+  // Notifications are keyed by email, so retain it before anonymising.
   const before = await db.query('SELECT email FROM users WHERE id = $1', [userId]);
   const oldEmail = before.rows[0] ? before.rows[0].email : null;
 
-  // anonymise PII and tombstone the account. email is set to a unique
-  // placeholder so the UNIQUE constraint holds and the address is freed.
+  // Free the email address while preserving its UNIQUE constraint.
   const anonEmail = `deleted+${userId}@deleted.invalid`;
   const result = await db.query(
     `UPDATE users
@@ -441,8 +435,7 @@ async function deleteAccount(userId) {
   const record = result.rows[0];
   if (!record) return false;
 
-  // remove this person's activity log so a later signup with the same email
-  // does not inherit the deleted user's history
+  // Prevent a later signup from inheriting the old account's activity.
   if (oldEmail) {
     await db.query('DELETE FROM notifications WHERE recipient_email = $1', [oldEmail]);
   }
@@ -592,10 +585,8 @@ async function listNotifications(recipientEmail) {
   return result.rows;
 }
 
-// resync after a cloud has been down. normal replication is best-effort, so
-// writes made while the peer was unreachable never arrived. this resends
-// everything; user/event/booking upserts can also overwrite existing rows.
-// There is no version-based conflict resolution for concurrent writes.
+// Replay all replicated tables after an outage; upserts can overwrite rows.
+// Concurrent writes have no version ordering or automatic conflict resolution.
 
 async function pushToPeer(path, payload) {
   if (!AZURE_BASE_URL) return false;

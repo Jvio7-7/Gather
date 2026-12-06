@@ -118,7 +118,6 @@ export default function AccountPage() {
     refreshNotifications();
     refreshMyEvents();
     refreshMyBookings();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   async function handleNameSave(e: React.FormEvent) {

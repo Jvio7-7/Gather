@@ -1,6 +1,4 @@
-// Unit tests for the client-side password rule. This mirrors the server-side
-// check in auth.js, so if the two ever drift apart the UI would accept
-// something the API rejects. These tests pin the client half.
+// Check client password validation; auth.test.ts verifies backend parity.
 
 import { test } from 'node:test';
 import assert from 'node:assert';

@@ -23,13 +23,21 @@ export default function Home() {
 
   useEffect(() => {
     if (!API_BASE_URL) {
-      setError('NEXT_PUBLIC_API_BASE_URL is not set - see .env.local');
+      setError('Events are temporarily unavailable. Please try again later.');
       setLoading(false);
       return;
     }
     fetch(`${API_BASE_URL}/events`)
-      .then((res) => res.json())
-      .then((data) => setEvents(Array.isArray(data) ? data : []))
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load events.');
+        return res.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data) || data.some((event) => !event || typeof event !== 'object' || Array.isArray(event))) {
+          throw new Error('Invalid events response.');
+        }
+        setEvents(data);
+      })
       .catch(() => setError('Could not load events right now.'))
       .finally(() => setLoading(false));
   }, []);
@@ -63,7 +71,7 @@ export default function Home() {
         <h2 className="sectionTitle">What&apos;s on</h2>
       </div>
 
-      {error && <div className="alert alertError">{error}</div>}
+      {error && <div className="alert alertError" role="alert">{error}</div>}
 
       {!error && loading && <div className="emptyState">Loading events...</div>}
 

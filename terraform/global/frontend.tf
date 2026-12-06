@@ -1,5 +1,4 @@
-# Keep existing www routing until both frontends, TLS and probes are verified.
-# Origin-specific HTTPS health checks avoid a DNS loop through www.<zone>.
+# Probe direct frontend hostnames to avoid a DNS loop through www.<zone>.
 
 variable "azure_frontend_domain" {
   description = "Direct Azure Static Web Apps default hostname; null disables Azure web probes"
@@ -58,7 +57,6 @@ resource "aws_route53_health_check" "azure_frontend" {
   }
 }
 
-# Preserve the existing AWS weighted record and health check address in state.
 resource "aws_route53_record" "www_aws" {
   count = var.enable_web_routing ? 1 : 0
 
@@ -93,7 +91,7 @@ resource "aws_route53_record" "www_azure" {
   health_check_id = aws_route53_health_check.azure_frontend[0].id
 }
 
-# Independent frontend Traffic Manager profile. The API profile is unchanged.
+# Web and API traffic use separate Traffic Manager health policies.
 resource "azurerm_traffic_manager_profile" "web" {
   count = local.web_probes_enabled ? 1 : 0
 
@@ -134,7 +132,7 @@ resource "azurerm_traffic_manager_external_endpoint" "web_azure" {
   weight     = 50
 }
 
-# Stage probes independently; switch the existing Azure DNS record in place.
+# Activate Azure web routing only after its TLS, content and probes are verified.
 resource "azurerm_dns_cname_record" "www" {
   count = var.enable_web_routing ? 1 : 0
 

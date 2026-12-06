@@ -18,6 +18,6 @@ azure_function_domain = "gather-func-72biva.azurewebsites.net"
 # Public SWA ownership proof; keep mirrored on both DNS providers.
 azure_web_verification_token = "_b2jhwj2lp4828i38azay4ikvxajgqdm"
 
-# Stage frontend health checks before activating public www routing.
+# Frontend active-active routing.
 azure_frontend_domain    = "happy-flower-084b58b00.5.azurestaticapps.net"
 enable_web_active_active = true

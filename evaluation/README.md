@@ -1,64 +1,51 @@
 # Evaluation
 
-Gather's evaluation suite covers application logic, cross-cloud behavior, load and controlled failure recovery. These scripts are not deployed as part of the application.
+This directory contains offline tests, API integration checks and controlled resilience experiments. Cloud evaluation scripts create synthetic data or change service/probe settings; they are not part of application deployment.
 
-## Final resilience verification
+## Recorded results
 
-`final-failover.ps1` validates a single controlled backend outage per direction in the Gather deployment. It checks both DNS routing planes, health monitoring, failover, failback and recovery of a synthetic user created during the outage, without calling manual reconciliation.
+### CI and frontend release — 2026-12-06
 
-**Run only in an isolated test environment.** The Azure scenario stops the Function App. The AWS scenario temporarily throttles the health and user-replication Lambda functions. Confirm the target account, hard-coded deployment identifiers and credentials before execution. The script attempts to restore the original service state in `finally`; do not interrupt it during an outage, and restore services manually if restoration fails.
+The [main CI run for `31e307c`](https://github.com/Jvio7-7/Gather/actions/runs/47685611120) passed all seven jobs: 54 unit/regression tests, typechecking, a static build, validation of five Terraform stacks and four cloud deployment jobs. The [frontend verification job](https://github.com/Jvio7-7/Gather/actions/runs/47685611120/job/146196999352) passed **106/106 endpoint-file checks**: 53 exported pages/assets on each provider matched the shared artifact over HTTPS.
 
-From the repository root, after reviewing and unblocking the downloaded script if necessary:
+That historical build embedded the direct AWS API URL. Artifact parity proves both frontends served the same files; it does not prove browser-to-API failover. The current CI configuration uses `https://api.gather-up.ca`; it requires a new build and deployment to change the browser's API target. The results below describe independently tested DNS and backend behavior.
 
-```powershell
-.\evaluation\final-failover.ps1 -DownCloud Azure -AllowOutage
-.\evaluation\final-failover.ps1 -DownCloud AWS -AllowOutage
-```
+### Backend recovery — 2026-11-29
 
-Run one direction at a time, after both clouds are healthy. Both scenarios reported `FINAL PASS` in the 2026-11-29 deployment logs. This is functional evidence, not a measurement of a complete cloud or region outage.
+Both directions of [`final-failover.ps1`](final-failover.ps1) reported `FINAL PASS` in the recorded deployment logs.
 
-## Frontend release verification
+| Check | Azure Function App stopped | AWS health/user-replication throttled |
+| --- | :---: | :---: |
+| Both DNS planes return both clouds before injection | PASS | PASS |
+| Unhealthy endpoint excluded by Route 53 and Traffic Manager | PASS | PASS |
+| Synthetic user created and authenticated on survivor | PASS | PASS |
+| Recovery alert fired and cleared | PASS | PASS |
+| Both endpoints restored to DNS routing | PASS | PASS |
+| User recovered on returning cloud without manual reconciliation | PASS | PASS |
 
-The main CI workflow downloads one static export artifact in both frontend CD jobs. After both deployments complete, `scripts/verify_frontend_release.py` checks the two direct endpoints with the shared `www` hostname (including TLS), comparing exported page indexes, Next.js static assets and navigation payloads against the original artifact. It retries mismatches during deployment propagation and fails the job if they persist. It makes only public HTTPS GET requests and does not mutate DNS or databases.
+These were single controlled trials. The AWS scenario throttled only the health and user-replication Lambda functions; the Azure scenario stopped its Function App. They are not complete cloud/region outages or statistical RTO/RPO measurements.
 
-For a local verification with the exact export deployed to both clouds (not a separately rebuilt version), run:
+### Frontend DNS failover and failback — 2026-12-06
 
-```powershell
-python scripts/verify_frontend_release.py --root out --public-host www.gather-up.ca --aws-host d3nzov0whmpkee.cloudfront.net --azure-host happy-flower-084b58b00.5.azurestaticapps.net
-```
+Both directions of [`frontend-failover.ps1`](frontend-failover.ps1) reported `FINAL PASS`. It changes the selected Route 53 probe to a missing path and the selected Traffic Manager probe to an invalid Host header, then restores the original settings. Both hosting services remain running.
 
-The [2026-12-06 CI/CD run](https://github.com/Jvio7-7/Gather/actions/runs/47682631639/job/146187641931) recorded 106/106 endpoint-file checks passed on the first attempt (53 pages/assets per endpoint). Release verification is distinct from the probe-fault test below.
+| Observation | AWS probe fault | Azure probe fault |
+| --- | --- | --- |
+| Target Route 53 observations / Traffic Manager | 0/16 successful / Degraded | 0/16 successful / Degraded |
+| Survivor observations / Traffic Manager | 16/16 successful / Online | 16/16 successful / Online |
+| Route 53 survivor-only sample | 10/10 Azure | 10/10 AWS |
+| Traffic Manager survivor-only sample | 10/10 Azure | 10/10 AWS |
+| Direct survivor and public HTTPS | 200 | 200 |
+| Restored monitors | Both 16/16 / Online | Both 16/16 / Online |
+| Both DNS planes return both frontends again | PASS | PASS |
 
-## Frontend DNS failover and failback
+The survivor-only result was observed in two consecutive ten-query samples per routing plane. These trials establish automatic DNS endpoint exclusion and readmission after probe restoration. They do not establish a hosting outage, continuous end-user availability or measured frontend RTO.
 
-[`frontend-failover.ps1`](frontend-failover.ps1) validates automatic frontend DNS routing changes using controlled health-probe failures. It checks both Route 53 and Traffic Manager, confirms the survivor-only DNS answers in two consecutive ten-query samples per routing plane, checks the surviving frontend and public HTTPS, restores the original probe settings, and verifies both endpoints are healthy and eligible again.
+## Running the checks
 
-**Run only against the Gather lab deployment.** The script checks the configured cloud account/subscription, frontend endpoints, weighted records and health checks before making changes. It temporarily sets a missing path on the selected Route 53 health check and an invalid Host header on the selected Traffic Manager endpoint. This affects public DNS routing while probes are failing. It does not stop either hosting service, change DNS weights, modify deployed files, or touch API/database resources. The script attempts to restore the original probe configuration in `finally`; do not force-stop it or run Terraform applies or deployments concurrently. If restoration fails, inspect the selected web health check (original resource path `/`) and web Traffic Manager endpoint (original custom headers empty) immediately.
+### Offline tests
 
 From the repository root:
-
-```powershell
-.\evaluation\frontend-failover.ps1 -DownCloud AWS -AllowProbeFaults
-.\evaluation\frontend-failover.ps1 -DownCloud Azure -AllowProbeFaults
-```
-
-Run one direction at a time after both frontends are healthy. Both directions reported `FINAL PASS` on **2026-12-06**. In each trial, the affected Route 53 health check reached 0/16 successful probes and its Traffic Manager endpoint became `Degraded`; both DNS planes returned only the surviving frontend in the recorded samples, and direct survivor/public HTTPS checks returned 200. After probe restoration, both clouds returned to 16/16 successful observations and `Online`, and both DNS planes returned both frontend targets again.
-
-These are controlled probe-fault results, not actual hosting shutdowns or measurements of uninterrupted user access or regional outage recovery. See the [recorded validation results](../README.md#frontend-dns-failover-and-failback-2026-12-06).
-
-## Other evaluation tools
-
-| Path | Purpose | Notes |
-| --- | --- | --- |
-| `unit/` | Auth, input/card helpers, notifications, booking, DB reconnect and recovery regressions | Runs offline with Node's built-in test runner; cloud calls and timers are mocked |
-| `integration-test/integration-test.ps1` | Core user journey and peer data verification | Creates real test rows in the configured test databases |
-| `RTO/four-cell-rto-measurement.ps1` | Repeated DNS failover/failback timing in both directions | Measures authoritative DNS behavior, not end-user downtime |
-| `RPO/measure-rpo.ps1` | Missing user records before/after manual reconciliation | Separate from the final automatic-recovery test |
-| `loadtest/loadtest.js` | k6 latency and throughput experiment | Test environment only; registers synthetic users |
-
-### Local unit tests
-
-From the repository root, install the application and Lambda Layer dependencies first:
 
 ```powershell
 npm ci
@@ -66,9 +53,9 @@ npm ci --prefix lambda/layer/nodejs --omit=dev
 npm run test:unit
 ```
 
-The regression tests load the actual backend handlers and DB modules. Recovery tests execute the Lambda source embedded in Terraform and the Azure handler; frontend tests exercise the booking page's request and submit callbacks. They cover anonymous and cross-user notification access, a failed first database connection followed by recovery, cancelled/past bookings, failed event loads, incomplete reconciliation, transport failures and request timeouts. They do not create cloud resources or database rows.
+The suite loads real application modules with mocked databases, peers and timers. It covers password/card helpers, notification authorization, SQL reconnection, cancelled/past bookings, frontend loading failures and incomplete or failed reconciliation. The frontend harness executes page callbacks without a browser.
 
-Dependency checks are separate from functional tests:
+Dependency checks are separate:
 
 ```powershell
 npm audit --omit=dev
@@ -76,22 +63,59 @@ npm audit --prefix lambda/layer/nodejs --package-lock-only --omit=dev
 npm audit --prefix azure-functions --package-lock-only --omit=dev
 ```
 
-Audit results depend on the advisory database at execution time. A clean audit does not replace application authorization and failure-handling tests.
+Audit results depend on the advisory database at execution time.
 
-### Integration, RTO and RPO
+### Frontend release comparison
 
-Review the environment-variable checks at the top of each PowerShell script. Set the required `GATHER_*` values for the intended **test** deployment. The RTO and RPO scripts require `GATHER_ALLOW_CHAOS_TESTS=YES`; do not enable this in a production account. These historical experiment scripts are intentionally kept for reference and are not required to rerun the final functional test.
+[`verify_frontend_release.py`](../scripts/verify_frontend_release.py) compares exported page indexes, Next.js static assets and navigation payloads with both direct origins, using the shared hostname for HTTPS and TLS verification. It retries propagation mismatches and fails if they persist. Use the exact deployed export, not a separately rebuilt version:
 
-### Load test
+```powershell
+python scripts/verify_frontend_release.py --root out --public-host www.gather-up.ca --aws-host d3nzov0whmpkee.cloudfront.net --azure-host happy-flower-084b58b00.5.azurestaticapps.net
+```
 
-From `evaluation/loadtest/`, with k6 installed:
+This check makes public GET requests and does not mutate DNS or databases.
+
+### Backend trial
+
+Review the deployment identifiers and use an isolated test environment. The script stops the Azure Function App or throttles the AWS health/user-replication functions, and restores the original service settings in `finally`.
+
+```powershell
+.\evaluation\final-failover.ps1 -DownCloud Azure -AllowOutage
+.\evaluation\final-failover.ps1 -DownCloud AWS -AllowOutage
+```
+
+Run one direction at a time after both clouds are healthy. Do not interrupt an active trial; if restoration fails, restore the affected service before continuing. The test retains its synthetic user as evidence.
+
+### Frontend probe-fault trial
+
+Run only against the configured Gather lab. The script checks cloud identities, endpoints, records and monitors before changing probe settings. It changes public DNS routing without stopping hosting, changing DNS weights or touching API/database resources.
+
+```powershell
+.\evaluation\frontend-failover.ps1 -DownCloud AWS -AllowProbeFaults
+.\evaluation\frontend-failover.ps1 -DownCloud Azure -AllowProbeFaults
+```
+
+Run one direction at a time with both frontends healthy, without concurrent deployments or Terraform applies. The script restores probe settings in `finally`; do not force-stop it. If restoration fails, restore the selected Route 53 resource path to `/` and its Traffic Manager endpoint custom headers to empty.
+
+### Other tools
+
+| Path | Purpose | Status |
+| --- | --- | --- |
+| [`integration-test/integration-test.ps1`](integration-test/integration-test.ps1) | API user journey, business rules and peer data checks | Creates real test rows; exits nonzero if checks fail |
+| [`RTO/four-cell-rto-measurement.ps1`](RTO/four-cell-rto-measurement.ps1) | Authoritative-DNS exclusion/readmission timing | Historical experiment; not end-user downtime |
+| [`RPO/measure-rpo.ps1`](RPO/measure-rpo.ps1) | Peer login visibility before/after manual reconciliation | Historical experiment; automatic recovery can overlap the observations |
+| [`loadtest/loadtest.js`](loadtest/loadtest.js) | k6 health and registration load | Creates synthetic users and writes a tagged summary |
+
+For integration tests, set `GATHER_AWS_API_BASE` and `GATHER_AZURE_API_BASE` to the intended test APIs. The historical RTO/RPO scripts require additional `GATHER_*` values and `GATHER_ALLOW_CHAOS_TESTS=YES`. They lack the final scripts' failure-safe restoration and preservation of original Lambda concurrency. Keep them as reference experiments; use the final trial scripts for current functional validation.
+
+With k6 installed, run from `evaluation/loadtest/`:
 
 ```powershell
 k6 run -e BASE=https://your-test-api.example.com -e RUN=aws-run1 loadtest.js
 ```
 
-The test exercises `/health` and `/users/register`. It writes a tagged JSON summary. The six checked-in `loadtest-summary-*.json` files are historical results; their exact deployment provenance is not recorded in this archive. Do not present them as new measurements for the final deployment.
+The six checked-in `loadtest-summary-*.json` files have no recorded commit/environment provenance. Treat them as historical data, not measurements of the current deployment.
 
-## Test data and outputs
+## Test data
 
-Evaluation scripts create synthetic accounts in the target databases. Test emails use prefixes such as `e2e-`, `rpo-`, `rpo-final-` and `load-`. Retain only necessary evidence; review dependencies and confirm the target database before removing test rows. Generated CSVs are excluded from Git. Never use real user data or payment information in these tests.
+Use synthetic accounts and payment data. Evaluation emails use prefixes such as `e2e-`, `rpo-`, `rpo-final-` and `load-`. Before removing rows, confirm the target database and foreign-key dependencies on both clouds. Generated CSVs are excluded from Git.

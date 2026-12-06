@@ -1,11 +1,4 @@
-// Unit tests for the card field helpers. No framework - Node 22 runs
-// TypeScript directly and has a built-in test runner:
-//   node --test evaluation/unit
-//
-// These are the bits that are easy to get subtly wrong and hard to notice
-// by clicking around: the masked display has to hide the middle digits
-// while the real value stays intact underneath as the user types and
-// backspaces.
+// Verify masking, editing, and card-field formatting.
 
 import { test } from 'node:test';
 import assert from 'node:assert';

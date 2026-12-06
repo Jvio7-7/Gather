@@ -4,8 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-// Exercise the real page callbacks without a browser or extra test dependency.
-// Hooks hold state between explicit renders; effects run only when requested.
+// Render real page callbacks with controlled hooks and HTTP responses.
 type View = { type: unknown; props: Record<string, any> };
 type Request = { url: string; init?: RequestInit };
 
@@ -13,7 +12,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function pageHarness(file: 'book' | 'account', respond: (request: Request) => Promise<Response>, initialId = 'event-a') {
+function pageHarness(file: 'home' | 'book' | 'account', respond: (request: Request) => Promise<Response>, initialId = 'event-a') {
   const states: any[] = [];
   const effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   const queuedEffects: (() => void)[] = [];
@@ -26,6 +25,7 @@ function pageHarness(file: 'book' | 'account', respond: (request: Request) => Pr
   const user = { id: 'user-a', name: 'Test User', email: 'test@example.test' };
   const react = {
     Suspense: Symbol('Suspense'),
+    useMemo(factory: () => unknown) { return factory(); },
     useState(initial: unknown) {
       const index = stateIndex++;
       if (!(index in states)) states[index] = initial;
@@ -47,7 +47,8 @@ function pageHarness(file: 'book' | 'account', respond: (request: Request) => Pr
   };
   const jsx = (type: unknown, props: View['props']) => ({ type, props });
   const exports: Record<string, any> = {};
-  const source = readFileSync(new URL(`../../app/${file}/page.tsx`, import.meta.url), 'utf8');
+  const path = file === 'home' ? '../../app/page.tsx' : `../../app/${file}/page.tsx`;
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
@@ -65,6 +66,8 @@ function pageHarness(file: 'book' | 'account', respond: (request: Request) => Pr
     require(name: string) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+      if (name === 'next/link') return { default: 'a' };
+      if (name === '@/components/EventCard') return { default: 'EventCard' };
       if (name === 'next/navigation') return {
         useRouter: () => ({ push: (destination: string) => destinations.push(destination) }),
         useSearchParams: () => new URLSearchParams(eventId ? { eventId } : {}),
@@ -113,6 +116,67 @@ function submit(view: View) {
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 const availableEvent = { id: 'event-a', title: 'Test event', event_date: '2030-01-01', location: 'Test venue', capacity: 10, price: '12.50', booking_count: '0' };
+
+test('homepage displays returned events and accepts numeric strings from the API', async () => {
+  const upcomingEvent = { ...availableEvent, event_date: new Date(Date.now() + 86400000).toISOString() };
+  const page = pageHarness('home', async () => json([upcomingEvent]));
+  page.render();
+  page.runEffects();
+  await settled();
+  const view = page.render();
+  const eventCard = nodes(view).find((node) => node.type === 'EventCard');
+  assert.equal(page.requests[0].url, 'https://api.example.test/events');
+  assert.equal(eventCard?.props.id, upcomingEvent.id);
+  assert.equal(eventCard?.props.title, upcomingEvent.title);
+  assert.equal(eventCard?.props.price, 12.5);
+  assert.equal(eventCard?.props.bookingCount, 0);
+  assert.equal(nodes(view).some((node) => node.props.role === 'alert'), false);
+});
+
+test('homepage shows the empty state for a successful empty event list', async () => {
+  const page = pageHarness('home', async () => json([]));
+  page.render();
+  page.runEffects();
+  await settled();
+  const view = page.render();
+  assert.match(text(view), /Nothing.s coming up yet/);
+  assert.equal(nodes(view).some((node) => node.props.role === 'alert'), false);
+});
+
+test('homepage reports an HTTP error instead of showing an empty event list', async () => {
+  const page = pageHarness('home', async () => json([], 503));
+  page.render();
+  page.runEffects();
+  await settled();
+  const view = page.render();
+  assert.match(text(view), /Could not load events right now/);
+  assert.doesNotMatch(text(view), /Nothing.s coming up yet/);
+  assert.ok(nodes(view).some((node) => node.props.role === 'alert'));
+});
+
+test('homepage rejects malformed event-list responses', async () => {
+  for (const response of [json({ error: 'Unavailable' }), json(null), json([null]), json([12]), json([[]]), new Response('not JSON')]) {
+    const page = pageHarness('home', async () => response);
+    page.render();
+    page.runEffects();
+    await settled();
+    const view = page.render();
+    assert.match(text(view), /Could not load events right now/);
+    assert.doesNotMatch(text(view), /Nothing.s coming up yet/);
+    assert.ok(nodes(view).some((node) => node.props.role === 'alert'));
+  }
+});
+
+test('homepage reports a network failure instead of showing an empty event list', async () => {
+  const page = pageHarness('home', async () => { throw new TypeError('Network unavailable'); });
+  page.render();
+  page.runEffects();
+  await settled();
+  const view = page.render();
+  assert.match(text(view), /Could not load events right now/);
+  assert.doesNotMatch(text(view), /Nothing.s coming up yet/);
+  assert.ok(nodes(view).some((node) => node.props.role === 'alert'));
+});
 
 test('booking waits for event details and preserves the paid-event checkout path', async () => {
   let finishLoad!: (response: Response) => void;

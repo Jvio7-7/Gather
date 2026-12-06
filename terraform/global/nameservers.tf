@@ -1,7 +1,5 @@
-# Dual-authoritative DNS co-hosting.
-# Disabled during DNS zone creation. Enable only with both existing NS record sets imported.
-# Import both existing apex NS record sets before applying.
-# Do not change registrar delegation until both zones are verified.
+# Import both provider-created apex NS records before enabling management.
+# Verify both zones before changing registrar delegation.
 
 locals {
   combined_name_servers = sort(distinct(concat(

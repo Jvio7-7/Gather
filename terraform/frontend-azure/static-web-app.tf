@@ -1,5 +1,3 @@
-# Azure Static Web Apps Free is the Azure frontend for the shared www hostname.
-# Deploy static content via CI; DNS and TLS are configured separately.
 variable "static_web_app_region" {
   description = "Region for the Static Web App; choose one permitted by the subscription."
   type        = string
@@ -13,7 +11,7 @@ resource "azurerm_static_web_app" "frontend" {
   sku_tier            = "Free"
   sku_size            = "Free"
 
-  # Deploy the existing static export separately; no auto-generated workflow.
+  # CI uploads the shared static export; repository linkage does not drive deployment.
   lifecycle {
     ignore_changes = [repository_branch, repository_url]
   }

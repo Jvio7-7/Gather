@@ -1,7 +1,5 @@
-# Network isolation for RDS. The database sits in private subnets and is only
-# reachable from the Lambdas in the same VPC, never from the internet.
-# VPC-attached Lambdas have no outbound route by default, so a NAT gateway
-# gives them one for replication to Azure.
+# RDS accepts connections from the Lambda security group in private subnets.
+# A NAT gateway provides outbound access for replication to Azure.
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -103,9 +101,6 @@ resource "aws_security_group" "lambda_sg" {
 
   tags = { Name = "${var.project_name}-lambda-sg" }
 }
-
-# Security group for RDS: Postgres reachable only from the Lambda SG, not the
-# internet. This is the rule that actually closes the public exposure.
 
 resource "aws_security_group" "rds_private_sg" {
   name        = "${var.project_name}-rds-private-sg"

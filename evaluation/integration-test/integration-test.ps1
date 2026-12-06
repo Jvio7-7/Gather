@@ -1,23 +1,28 @@
-# end-to-end test. runs the whole user journey against one cloud
-# (register -> login -> create event -> book -> pay -> cancel) and checks
-# the business rules reject what they should. also checks the records
-# turn up on the other cloud, which is the cross-cloud replication bit.
-# usage: .\integration-test.ps1            (runs aws then azure)
-#        .\integration-test.ps1 -Target aws
+# API integration: accounts, bookings, simulated payments and peer replication.
+# Usage: .\integration-test.ps1 [-Target aws|azure|both]
 param(
     [ValidateSet('aws','azure','both')] [string]$Target = 'both'
 )
 
 if ($Target -eq 'both') {
-    & $PSCommandPath -Target aws
-    Write-Host ""
-    & $PSCommandPath -Target azure
-    return
+    $failed = $false
+    foreach ($cloud in @('aws', 'azure')) {
+        try {
+            & $PSCommandPath -Target $cloud
+            if (-not $? -or $LASTEXITCODE -ne 0) { $failed = $true }
+        } catch {
+            $failed = $true
+            Write-Host "$cloud scenario failed: $($_.Exception.Message)" -ForegroundColor Red
+        }
+        Write-Host ""
+    }
+    if ($failed) { exit 1 }
+    exit 0
 }
 
 $awsBase   = $env:GATHER_AWS_API_BASE
 $azureBase = $env:GATHER_AZURE_API_BASE
-if (-not $awsBase -or -not $azureBase) { throw "Set GATHER_AWS_API_BASE and GATHER_AZURE_API_BASE to your NEW API URLs." }
+if (-not $awsBase -or -not $azureBase) { throw "Set GATHER_AWS_API_BASE and GATHER_AZURE_API_BASE to the intended test APIs." }
 
 if ($Target -eq 'aws') { $api = $awsBase; $peer = $azureBase; $peerName = 'azure' }
 else                   { $api = $azureBase; $peer = $awsBase;  $peerName = 'aws' }
@@ -91,8 +96,6 @@ $r = Call POST "$api/users/login" @{ email=$hostEmail; password="WrongPass123!" 
 Check "wrong password rejected" ($r.status -eq 401) "got $($r.status)"
 
 # --- input validation ---
-# these exercise the rejection branches in register, which the happy path
-# above never reaches
 Write-Host "`ninput validation"
 $vEmail = "$tag-validation@test.local"
 $vBase  = @{ name="Validation $tag"; email=$vEmail; securityQuestion="q"; securityAnswer="test answer" }
@@ -141,7 +144,6 @@ Check "update profile name" ($r.status -eq 200) "got $($r.status)"
 $r = Call PATCH "$api/users/me" @{ name="" } $hostToken
 Check "empty name rejected" ($r.status -eq 400) "got $($r.status)"
 
-# change password (current -> new), then confirm the new one logs in
 $newPw = "TestPass456!"
 $r = Call POST "$api/users/change-password" @{ currentPassword=$pw; newPassword=$newPw } $hostToken
 Check "change password" ($r.status -eq 200) "got $($r.status)"
@@ -153,7 +155,6 @@ $r = Call POST "$api/users/login" @{ email=$hostEmail; password=$newPw } $null
 Check "login with new password" ($r.status -eq 200) "got $($r.status)"
 if ($r.data.token) { $hostToken = $r.data.token }
 
-# forgot -> reset via security answer, then confirm reset password logs in
 $r = Call POST "$api/users/forgot-password" @{ email=$hostEmail } $null
 Check "forgot returns question" ($r.status -eq 200 -and $r.data.question) "got $($r.status)"
 
@@ -211,7 +212,7 @@ if (-not $bookingId) { $bookingId = $r.data.id }
 $r = Call POST "$api/bookings" @{ eventId=$eventId; attendeeName="Attendee $tag"; attendeeEmail=$attEmail } $attToken
 Check "cannot double book" ($r.status -eq 409) "got $($r.status)"
 
-# capacity: 1-seat event, book it, then a third user should be refused
+# Check the last-seat limit with a third attendee.
 $r = Call POST "$api/events" @{ title="$tag Tiny"; date=$future; location="Singapore"; capacity=1; price=0 } $hostToken
 $tinyId = $r.data.event.id
 if (-not $tinyId) { $tinyId = $r.data.id }
@@ -252,7 +253,6 @@ Check "booking replicated" ($null -ne $b) "not found on $peerName"
 
 # --- cancel + notification ---
 Write-Host "`ncancel"
-# attendee cancels their own booking (soft delete)
 $r = Call POST "$api/bookings/$bookingId/cancel" $null $attToken
 Check "attendee cancels booking" ($r.status -eq 200) "got $($r.status)"
 
@@ -271,7 +271,7 @@ $r = Call GET "$api/notifications" $null $attToken
 Check "attendee got refund notification" ($r.data.Count -gt 0) "no notifications"
 
 # --- internal endpoints ---
-# a missing key must give 401; a 404 here would mean the route path is wrong
+# Require 401 so an absent route cannot pass as an authorization rejection.
 Write-Host "`ninternal endpoints"
 foreach ($ep in @("replicate/users", "replicate/events", "replicate/bookings", "replicate/payments", "replicate/reconcile")) {
     $r = Call POST "$api/$ep" @{ probe = $true } $null
@@ -310,10 +310,12 @@ $script:results | Export-Csv -Path $outFile -NoTypeInformation -Encoding UTF8
 
 Write-Host "`n===== $Target : $pass passed, $fail failed ====="
 Write-Host "results saved to $outFile"
-Write-Host "test data tagged '$tag'. it makes events/bookings/payments too,"
-Write-Host "so delete child rows first or the FKs block it. run on BOTH clouds:"
+Write-Host "Test data tagged '$tag'. Delete child rows before parent rows on both clouds:"
 Write-Host "  DELETE FROM notifications WHERE recipient_email LIKE '$tag%';"
 Write-Host "  DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE attendee_email LIKE '$tag%');"
 Write-Host "  DELETE FROM bookings WHERE attendee_email LIKE '$tag%';"
 Write-Host "  DELETE FROM events WHERE title LIKE '$tag%';"
 Write-Host "  DELETE FROM users WHERE email LIKE '$tag%';"
+
+if ($script:fail -gt 0) { exit 1 }
+exit 0

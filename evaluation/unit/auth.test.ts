@@ -1,9 +1,4 @@
-// Unit tests for the shared auth module the Lambda functions import. This is
-// plain CommonJS, so it can be required straight from here.
-//
-// The parity test at the bottom is the important one. lib/validation.ts is a
-// copy of the same password rule for instant UI feedback, and if the two ever
-// drift the form would accept something the API then rejects.
+// Check authentication and parity between client and backend password rules.
 
 import { test } from 'node:test';
 import assert from 'node:assert';
@@ -35,7 +30,6 @@ test('a signed token round-trips back to the same user', () => {
   const user = { id: 'abc-123', email: 'someone@test.local', name: 'Someone' };
   const token = auth.signToken(user);
   const decoded = auth.verifyToken(`Bearer ${token}`);
-  // the id is carried in the standard "sub" claim, not as "id"
   assert.strictEqual(decoded.sub, user.id);
   assert.strictEqual(decoded.email, user.email);
   assert.strictEqual(decoded.name, user.name);
@@ -57,7 +51,6 @@ test('the replication key check accepts only the exact secret', () => {
 });
 
 test('a near-miss secret of the same length is still rejected', () => {
-  // the comparison hashes both sides first, so length games do not help
   const almost = 'test-replication-secreT';
   assert.strictEqual(
     auth.checkReplicationKey({ headers: { 'x-replication-key': almost } }),

@@ -1,10 +1,10 @@
-# After Azure Functions and frontend Storage have been deployed by Terraform,
-# create GitHub OIDC identity with scoped deployment permissions.
-# Run `az login` first; existing identities/roles are reused where possible.
+# Create the GitHub OIDC identity used by Azure Functions CD after Terraform setup.
+# FrontendStorageAccount optionally grants access to legacy static website storage.
+# Run az login first; existing identities and role assignments are reused.
 param(
     [Parameter(Mandatory = $true)][string]$SubscriptionId,
     [Parameter(Mandatory = $true)][string]$FunctionAppName,
-    [Parameter(Mandatory = $true)][string]$FrontendStorageAccount,
+    [string]$FrontendStorageAccount = "",
     [string]$FunctionResourceGroup = "gather-rg",
     [string]$FrontendResourceGroup = "gather-frontend-rg",
     [string]$IdentityResourceGroup = "gather-tfstate-rg",
@@ -30,8 +30,6 @@ if ($LASTEXITCODE -ne 0 -or -not $existing) {
 }
 $functionId = az functionapp show --resource-group $FunctionResourceGroup --name $FunctionAppName --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or -not $functionId) { throw 'Azure Function App not found; deploy Terraform first' }
-$storageId = az storage account show --resource-group $FrontendResourceGroup --name $FrontendStorageAccount --query id -o tsv
-if ($LASTEXITCODE -ne 0 -or -not $storageId) { throw 'Azure frontend storage not found; deploy Terraform first' }
 function Grant-ScopedRole([string]$RoleName, [string]$ScopeId) {
     $existingAssignments = az role assignment list --assignee-object-id $id.principalId --scope $ScopeId --role $RoleName --query '[].id' -o tsv
     if (-not $existingAssignments) {
@@ -41,9 +39,13 @@ function Grant-ScopedRole([string]$RoleName, [string]$ScopeId) {
     }
 }
 Grant-ScopedRole 'Website Contributor' $functionId
-Grant-ScopedRole 'Storage Blob Data Contributor' $storageId
+if (-not [string]::IsNullOrWhiteSpace($FrontendStorageAccount)) {
+    $storageId = az storage account show --resource-group $FrontendResourceGroup --name $FrontendStorageAccount --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or -not $storageId) { throw 'Legacy frontend storage not found; check FrontendStorageAccount' }
+    Grant-ScopedRole 'Storage Blob Data Contributor' $storageId
+}
 Write-Host 'Add these three values as GitHub repository secrets:'
 Write-Host "AZURE_CLIENT_ID=$($id.clientId)"
 Write-Host "AZURE_TENANT_ID=$($id.tenantId)"
 Write-Host "AZURE_SUBSCRIPTION_ID=$SubscriptionId"
-Write-Host 'Then set GATHER_ENABLE_AZURE_CD=true only after Azure app/DB/schema are ready.'
+Write-Host 'Set GATHER_ENABLE_AZURE_FUNCTIONS_CD=true after the Function App and database schema are ready.'

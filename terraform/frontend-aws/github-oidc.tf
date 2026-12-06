@@ -1,10 +1,9 @@
 
-# Existing GitHub OIDC Provider
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# Allow only Gather's main branch to assume this role
+# Restrict role assumption to Gather's main branch.
 data "aws_iam_policy_document" "github_assume" {
   statement {
     effect  = "Allow"
@@ -33,14 +32,12 @@ data "aws_iam_policy_document" "github_assume" {
   }
 }
 
-# IAM Role for GitHub Actions
 resource "aws_iam_role" "github_frontend_deploy" {
   name = "gather-github-frontend-deploy"
 
   assume_role_policy = data.aws_iam_policy_document.github_assume.json
 }
 
-# Least-privilege deployment permissions
 data "aws_iam_policy_document" "frontend_deploy" {
   statement {
     sid = "ListFrontendBucket"
@@ -84,7 +81,6 @@ resource "aws_iam_role_policy" "frontend_deploy" {
   policy = data.aws_iam_policy_document.frontend_deploy.json
 }
 
-# Export Role ARN for GitHub Actions
 output "github_actions_role_arn" {
   value = aws_iam_role.github_frontend_deploy.arn
 }

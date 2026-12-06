@@ -6,8 +6,7 @@ import { resolve, dirname } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import * as crypto from 'node:crypto';
 
-// Run the production CommonJS modules with in-memory cloud/SQL adapters.
-// No credentials, network requests, or external databases are used.
+// Exercise production modules with in-memory cloud and SQL adapters.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const quietContext = { log() {}, error() {} };
 type Cloud = 'aws' | 'azure';

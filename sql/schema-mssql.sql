@@ -34,10 +34,6 @@ END;
 
 BEGIN TRANSACTION;
 
--- ============================================
--- Users
--- ============================================
-
 CREATE TABLE users (
     id UNIQUEIDENTIFIER PRIMARY KEY,
     name NVARCHAR(255) NOT NULL,
@@ -49,10 +45,6 @@ CREATE TABLE users (
     deleted_at DATETIME,
     origin_cloud NVARCHAR(10) NOT NULL DEFAULT 'azure'
 );
-
--- ============================================
--- Events
--- ============================================
 
 CREATE TABLE events (
     id UNIQUEIDENTIFIER PRIMARY KEY,
@@ -69,10 +61,6 @@ CREATE TABLE events (
         FOREIGN KEY (user_id)
         REFERENCES users(id)
 );
-
--- ============================================
--- Bookings
--- ============================================
 
 CREATE TABLE bookings (
     id UNIQUEIDENTIFIER PRIMARY KEY,
@@ -93,10 +81,6 @@ CREATE TABLE bookings (
         REFERENCES users(id)
 );
 
--- ============================================
--- Payments
--- ============================================
-
 CREATE TABLE payments (
     id UNIQUEIDENTIFIER PRIMARY KEY,
     booking_id UNIQUEIDENTIFIER NOT NULL,
@@ -112,10 +96,6 @@ CREATE TABLE payments (
         REFERENCES bookings(id)
 );
 
--- ============================================
--- Notifications
--- ============================================
-
 CREATE TABLE notifications (
     id UNIQUEIDENTIFIER PRIMARY KEY,
     recipient_email NVARCHAR(255) NOT NULL,
@@ -129,9 +109,7 @@ CREATE TABLE notifications (
 
 COMMIT TRANSACTION;
 
--- ============================================
 -- Verify tables
--- ============================================
 
 SELECT name AS created_table
 FROM sys.tables

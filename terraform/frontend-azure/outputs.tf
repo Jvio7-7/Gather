@@ -1,5 +1,5 @@
 output "storage_account_name" {
-  description = "Storage account name - used by the deploy script to upload files"
+  description = "Legacy static website storage account name"
   value       = azurerm_storage_account.frontend.name
 }
 
@@ -9,6 +9,6 @@ output "site_url" {
 }
 
 output "resource_group_name" {
-  description = "Resource group for the optional DNS/Traffic Manager stack"
+  description = "Resource group containing the Azure frontend and DNS resources"
   value       = azurerm_resource_group.frontend.name
 }

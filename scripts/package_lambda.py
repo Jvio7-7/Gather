@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build deterministic Lambda ZIPs for Terraform. Run from any working directory.
+"""Build deterministic Lambda function and layer ZIPs.
 
 Requires the layer's dependencies already installed via:
     npm ci --prefix lambda/layer/nodejs --omit=dev
@@ -32,12 +32,10 @@ def main():
              for p in sorted(nodejs.rglob("*")) if p.is_file() and p.name != '.DS_Store']
     archive(LAMBDA / "layer.zip", files)
 
-    zips = set()
     for directory in sorted(LAMBDA.iterdir()):
         index = directory / "index.js"
         if directory.is_dir() and index.is_file():
             archive(LAMBDA / (directory.name + ".zip"), [(index, "index.js")])
-            zips.add(directory.name + ".zip")
     for f in (ROOT / "terraform" / "aws").glob("*.tf"):
         refs = re.findall(r'\.\./\.\./lambda/([A-Za-z0-9-]+\.zip)', f.read_text(encoding="utf-8"))
         missing = [ref for ref in refs if not (LAMBDA / ref).is_file()]

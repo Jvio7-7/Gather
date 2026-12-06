@@ -4,7 +4,7 @@ output "aws_zone_id" {
 }
 
 output "aws_name_servers" {
-  description = "Four new Route 53 authoritative name servers"
+  description = "Route 53 authoritative name servers"
   value       = aws_route53_zone.main.name_servers
 }
 
@@ -14,7 +14,7 @@ output "azure_zone_id" {
 }
 
 output "azure_name_servers" {
-  description = "Four new Azure DNS authoritative name servers"
+  description = "Azure DNS authoritative name servers"
   value       = azurerm_dns_zone.main.name_servers
 }
 
@@ -33,7 +33,7 @@ output "cloudfront_acm_certificate_arn" {
 }
 
 output "api_acm_validation_cname" {
-  description = "Expected DNS validation CNAME for api.the configured domain"
+  description = "DNS validation CNAME for the API certificate"
   value = {
     name   = local.api_validation.resource_record_name
     target = local.api_validation.resource_record_value
@@ -41,7 +41,7 @@ output "api_acm_validation_cname" {
 }
 
 output "web_acm_validation_cname" {
-  description = "Expected DNS validation CNAME for www.the configured domain"
+  description = "DNS validation CNAME for the frontend certificate"
   value = {
     name   = local.web_validation.resource_record_name
     target = local.web_validation.resource_record_value
@@ -54,22 +54,22 @@ output "zone_id" {
 }
 
 output "name_servers" {
-  description = "Route 53's assigned name servers - query these directly for the failover experiment"
+  description = "Route 53 authoritative name servers"
   value       = aws_route53_zone.main.name_servers
 }
 
 output "record_fqdn" {
-  description = "The full name to query, e.g. dig @<name_server> <this_value> CNAME"
+  description = "Shared API fully qualified domain name"
   value       = "${var.record_name}.${var.zone_name}"
 }
 
 output "aws_health_check_id" {
-  description = "Route 53 health check ID for the AWS endpoint (useful for checking status via CLI)"
+  description = "Route 53 health check ID for the AWS API endpoint"
   value       = try(aws_route53_health_check.aws_endpoint[0].id, null)
 }
 
 output "azure_health_check_id" {
-  description = "Route 53 health check ID for the Azure endpoint (useful for checking status via CLI)"
+  description = "Route 53 health check ID for the Azure API endpoint"
   value       = try(aws_route53_health_check.azure_endpoint[0].id, null)
 }
 

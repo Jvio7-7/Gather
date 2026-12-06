@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency-free guard for CI/CD mistakes seen in previous Gather PRs.
-
-This is a *structural sanity check*, not a complete GitHub Actions linter.
-GitHub remains the authority on workflow syntax and permissions.
-"""
+"""Check required CI/CD structure; this is not a full GitHub Actions linter."""
 from pathlib import Path
 import re
 

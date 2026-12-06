@@ -1,5 +1,5 @@
 output "function_app_name" {
-  description = "Name of the deployed Function App (needed for func azure functionapp publish)"
+  description = "Deployed Azure Function App name"
   value       = azurerm_function_app_flex_consumption.main.name
 }
 

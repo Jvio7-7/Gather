@@ -1,16 +1,8 @@
-# measures RPO both directions in one go. for each direction it registers
-# users against the surviving cloud, kills the other one partway, brings it
-# back, and records who didn't replicate.
-#
-# two numbers per direction:
-#   raw  = loss right after restore, before auto-reconcile kicks in (~90s away)
-#   post = loss after a manual reconcile - should drop to 0
-# story: "the outage lost N users, reconcile brought it back to 0".
-#
-# writes a summary csv plus per-user register and verify logs.
-#
-# aws kill = disable the replicate-receiver lambdas (matches Azure functionapp
-# stop - both cut the replication path). login stays up so we can always check.
+# Historical experiment: peer login visibility before/after manual reconciliation.
+# AWS injection throttles replication receivers; Azure injection stops the Function App.
+# Failed logins can reflect transient errors, and automatic recovery can overlap checks.
+# The raw/post CSV counts therefore do not isolate data loss or a recovery-point window.
+# This script lacks failure-safe restoration; use final-failover.ps1 for current validation.
 
 $awsBase = $env:GATHER_AWS_API_BASE
 $azBase  = $env:GATHER_AZURE_API_BASE # no /api prefix
@@ -25,7 +17,7 @@ $settleSec  = 25
 
 $replKey = $env:GATHER_REPLICATION_SECRET
 if (-not $awsBase -or -not $azBase -or -not $azFunc -or -not $azRg -or -not $awsRegion -or -not $replKey) {
-    throw "Set the GATHER_* environment variables for your NEW account before running."
+    throw "Set the GATHER_* environment variables for the intended test deployment."
 }
 if ($env:GATHER_ALLOW_CHAOS_TESTS -ne "YES") { throw "Destructive test blocked. Set GATHER_ALLOW_CHAOS_TESTS=YES only in a disposable test environment." }
 
@@ -106,17 +98,17 @@ function Run($downCloud) {
     if ($downCloud -eq "azure") { az functionapp start -n $azFunc -g $azRg 2>$null | Out-Null }
     else { foreach ($f in $awsReplFuncs) { aws lambda delete-function-concurrency --region $awsRegion --function-name $f 2>$null | Out-Null } }
 
-    # RAW loss - checked immediately, before auto-reconcile fires. logs each user.
-    Write-Host "  counting raw loss (before auto-reconcile)..." -ForegroundColor DarkGray
+    # Automatic reconciliation may overlap this observation window.
+    Write-Host "  checking peer logins after restore..." -ForegroundColor DarkGray
     $raw = CheckAll $scen $surv $down $first $last $tag "raw"
-    Write-Host "  RAW loss: $raw / $($last-$first+1)" -ForegroundColor Yellow
+    Write-Host "  RAW peer login gaps: $raw / $($last-$first+1)" -ForegroundColor Yellow
 
     $recTime = Now
     Write-Host "  $recTime manual reconcile from $sName..." -ForegroundColor DarkGray
     try { curl.exe -s -X POST "$surv/replicate/reconcile" -H "x-replication-key: $replKey" | Out-Null } catch {}
     Start-Sleep -Seconds $settleSec
     $post = CheckAll $scen $surv $down $first $last $tag "post"
-    Write-Host "  POST-reconcile loss: $post" -ForegroundColor Green
+    Write-Host "  POST-reconcile peer login gaps: $post" -ForegroundColor Green
 
     "$scen,$sName,$downCloud,$first,$last,$raw,$post,$killTime,$restoreTime,$recTime" | Out-File $sumCsv -Append -Encoding utf8
 

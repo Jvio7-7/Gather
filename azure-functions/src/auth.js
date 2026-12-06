@@ -40,9 +40,7 @@ function validatePassword(password) {
   return null;
 }
 
-// Guards the internal /replicate/* endpoints. Azure Functions v4 exposes
-// headers as a Headers object, hence .get(). Hashing both sides first fixes
-// their length, so timingSafeEqual can't throw and the timing gives nothing away.
+// Hash both secrets to fixed-length buffers before timingSafeEqual.
 function secretsMatch(supplied, expected) {
   if (typeof supplied !== 'string' || typeof expected !== 'string') return false;
   const a = crypto.createHash('sha256').update(supplied).digest();
