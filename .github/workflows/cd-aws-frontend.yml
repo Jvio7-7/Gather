@@ -1,7 +1,7 @@
 name: CD - AWS frontend
 
+# Only the parent CI workflow may deploy the shared frontend release.
 on:
-  workflow_dispatch:
   workflow_call:
     secrets:
       AWS_ROLE_TO_ASSUME:
@@ -11,43 +11,25 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: gather-aws-frontend
-  cancel-in-progress: false
-
 jobs:
   deploy:
-    name: Build and deploy S3 / CloudFront
-    if: github.ref == 'refs/heads/main'
+    name: Deploy shared release to S3 / CloudFront
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Verify deployment configuration
+          name: gather-frontend-${{ github.sha }}
+          path: release
+      - name: Verify and extract shared release
         shell: bash
-        env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
-          AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
-          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
         run: |
           set -euo pipefail
-          for key in API_BASE_URL AWS_REGION AWS_S3_BUCKET AWS_CLOUDFRONT_DISTRIBUTION_ID AWS_ROLE_TO_ASSUME; do
-            [[ -n "${!key}" ]] || { echo "Missing GitHub variable/secret: ${key}"; exit 1; }
-          done
-          [[ "$API_BASE_URL" == https://* ]] || { echo "API_BASE_URL must use HTTPS"; exit 1; }
-      - run: npm ci --include=dev
-      - name: Build production site
-        run: npm run build
-        env:
-          NEXT_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
-          NEXT_TELEMETRY_DISABLED: '1'
+          (cd release && sha256sum -c frontend-release.sha256)
+          mkdir -p out
+          tar -xf release/frontend-release.tar -C out
+          test -f out/index.html
       - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
@@ -59,8 +41,11 @@ jobs:
           S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
         run: |
           set -euo pipefail
-          test -f out/index.html
-          aws s3 sync out/ "s3://${S3_BUCKET}/" --delete --no-progress
+          # Upload hashed assets first, then pages. Keep old hashed assets on AWS
+          # for clients still holding cached HTML. SWA has its own release lifecycle.
+          aws s3 cp out/_next/static/ "s3://${S3_BUCKET}/_next/static/" --recursive --only-show-errors
+          aws s3 cp out/ "s3://${S3_BUCKET}/" --recursive --exclude '_next/static/*' --only-show-errors
+          aws s3 sync out/ "s3://${S3_BUCKET}/" --exclude '_next/static/*' --delete --no-progress
       - name: Invalidate CloudFront cache
         shell: bash
         env:
@@ -68,4 +53,4 @@ jobs:
         run: |
           set -euo pipefail
           aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' --output json > /dev/null
-          echo "AWS frontend S3 sync complete; CloudFront invalidation requested." >> "$GITHUB_STEP_SUMMARY"
+          echo 'AWS shared release deployed; CloudFront invalidation requested. The verification job checks served content.' >> "$GITHUB_STEP_SUMMARY"

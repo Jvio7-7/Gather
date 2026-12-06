@@ -1,5 +1,5 @@
-# Builds the static export and uploads it to the storage account's $web
-# container without first deleting the live site. No CDN is configured.
+# Legacy Azure Storage static website only; this is not the SWA endpoint for
+# www.gather-up.ca. Use the main CI workflow for normal public frontend releases.
 #
 # Usage: .\deploy-frontend-azure.ps1 -StorageAccountName <storage_account_name>
 # (value comes from `terraform output` in terraform\frontend-azure)

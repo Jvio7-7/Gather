@@ -5,9 +5,12 @@ zone_name                     = "gather-up.ca"
 azure_dns_resource_group_name = "gather-frontend-rg"
 manage_apex_ns                = false
 # Do not enable until the corresponding service/TLS checks have passed.
-enable_web_routing    = false
-enable_api_routing    = false
-enable_auto_reconcile = false
+enable_web_routing           = false
+enable_api_routing           = false
+enable_auto_reconcile        = false
+enable_web_active_active     = false
+azure_frontend_domain        = null
+azure_web_verification_token = null
 
 # Later phases only (uncomment and fill with verified real values):
 # aws_frontend_domain   = "your-distribution.cloudfront.net"

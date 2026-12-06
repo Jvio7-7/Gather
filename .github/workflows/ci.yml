@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Avoid overlapping releases to the shared frontend hostname.
+concurrency:
+  group: gather-ci-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   application:
     name: Unit tests and frontend build
@@ -22,6 +27,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Check shared frontend release settings
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
+          AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          SWA_TOKEN: ${{ secrets.AZURE_SWA_DEPLOYMENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          for key in API_BASE_URL AWS_REGION AWS_S3_BUCKET AWS_CLOUDFRONT_DISTRIBUTION_ID AWS_ROLE_TO_ASSUME SWA_TOKEN; do
+            [[ -n "${!key}" ]] || { echo "Missing frontend release setting: $key"; exit 1; }
+          done
+          [[ "$API_BASE_URL" == https://* && "$API_BASE_URL" != https://example.invalid ]] || { echo 'API_BASE_URL must be the shared HTTPS API.'; exit 1; }
       - name: Install app and Lambda test dependencies
         run: |
           npm ci --include=dev
@@ -33,8 +54,28 @@ jobs:
       - name: Build Next.js static export
         run: npm run build
         env:
-          NEXT_PUBLIC_API_BASE_URL: https://example.invalid
+          NEXT_PUBLIC_API_BASE_URL: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.API_BASE_URL || 'https://example.invalid' }}
           NEXT_TELEMETRY_DISABLED: '1'
+      - name: Package the single frontend release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f out/index.html
+          tar -cf frontend-release.tar -C out .
+          sha256sum frontend-release.tar > frontend-release.sha256
+          cat frontend-release.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish frontend release artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gather-frontend-${{ github.sha }}
+          path: |
+            frontend-release.tar
+            frontend-release.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   infrastructure:
     name: Package Lambda and validate Terraform
@@ -114,14 +155,43 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   deploy_azure_frontend:
-    name: Deploy Azure frontend (after Azure bootstrap)
+    name: Deploy Azure frontend
     needs: [application, infrastructure]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-      id-token: write
     uses: ./.github/workflows/cd-azure-frontend.yml
     secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_SWA_DEPLOYMENT_TOKEN: ${{ secrets.AZURE_SWA_DEPLOYMENT_TOKEN }}
+
+  verify_frontends:
+    name: Verify identical frontend release on AWS and Azure
+    needs: [deploy_aws_frontend, deploy_azure_frontend]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gather-frontend-${{ github.sha }}
+          path: release
+      - name: Extract the expected release
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c frontend-release.sha256)
+          mkdir -p out
+          tar -xf release/frontend-release.tar -C out
+      - name: Check both HTTPS endpoints against the artifact
+        shell: bash
+        env:
+          PUBLIC_HOST: ${{ vars.FRONTEND_PUBLIC_HOSTNAME || 'www.gather-up.ca' }}
+          AWS_HOST: ${{ vars.AWS_FRONTEND_HOSTNAME || 'd3nzov0whmpkee.cloudfront.net' }}
+          AZURE_HOST: ${{ vars.AZURE_STATIC_WEB_APP_HOSTNAME || 'happy-flower-084b58b00.5.azurestaticapps.net' }}
+        run: |
+          set -euo pipefail
+          python scripts/verify_frontend_release.py --root out --public-host "$PUBLIC_HOST" --aws-host "$AWS_HOST" --azure-host "$AZURE_HOST"
+          echo 'Both shared-host HTTPS endpoints match the release artifact.' >> "$GITHUB_STEP_SUMMARY"

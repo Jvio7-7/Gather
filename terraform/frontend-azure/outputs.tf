@@ -4,7 +4,7 @@ output "storage_account_name" {
 }
 
 output "site_url" {
-  description = "The real, publicly accessible URL for the Azure-hosted frontend - HTTPS natively, no CDN needed"
+  description = "Legacy Azure Storage static website URL (not the public www routing target)"
   value       = azurerm_storage_account.frontend.primary_web_endpoint
 }
 

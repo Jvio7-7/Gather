@@ -1,70 +1,47 @@
 name: CD - Azure frontend
 
+# Only the parent CI workflow may deploy the shared frontend release.
 on:
-  workflow_dispatch:
   workflow_call:
     secrets:
-      AZURE_CLIENT_ID:
-        required: true
-      AZURE_TENANT_ID:
-        required: true
-      AZURE_SUBSCRIPTION_ID:
+      AZURE_SWA_DEPLOYMENT_TOKEN:
         required: true
 
 permissions:
   contents: read
-  id-token: write
-
-concurrency:
-  group: gather-azure-frontend
-  cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Build and upload Azure static frontend
-    if: github.ref == 'refs/heads/main' && vars.GATHER_ENABLE_AZURE_CD == 'true'
+    name: Deploy shared release to Azure Static Web Apps
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '22'
-          cache: npm
-      - name: Validate Azure frontend settings
+          name: gather-frontend-${{ github.sha }}
+          path: release
+      - name: Verify and extract shared release
         shell: bash
-        env:
-          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
-          AZ_TENANT: ${{ secrets.AZURE_TENANT_ID }}
-          AZ_SUB: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          STORAGE_NAME: ${{ vars.AZURE_FRONTEND_STORAGE_ACCOUNT }}
-          AZ_API: ${{ vars.AZURE_API_BASE_URL }}
         run: |
           set -euo pipefail
-          for key in AZ_CLIENT AZ_TENANT AZ_SUB STORAGE_NAME AZ_API; do
-            [[ -n "${!key}" ]] || { echo "Missing Azure setting: $key"; exit 1; }
-          done
-          [[ "$AZ_API" == https://* ]] || { echo 'AZURE_API_BASE_URL must be HTTPS'; exit 1; }
-      - name: Build static frontend
-        run: |
-          npm ci --include=dev
-          npm run build
-        env:
-          NEXT_PUBLIC_API_BASE_URL: ${{ vars.AZURE_API_BASE_URL }}
-          NEXT_TELEMETRY_DISABLED: '1'
-      - name: Azure OIDC login
-        uses: azure/login@v3
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Upload static site to Azure Storage
-        shell: bash
-        env:
-          STORAGE_NAME: ${{ vars.AZURE_FRONTEND_STORAGE_ACCOUNT }}
-        run: |
-          set -euo pipefail
+          (cd release && sha256sum -c frontend-release.sha256)
+          mkdir -p out
+          tar -xf release/frontend-release.tar -C out
           test -f out/index.html
-          az storage blob upload-batch --account-name "$STORAGE_NAME" --destination '$web' --source out --overwrite true --auth-mode login --only-show-errors
-          echo 'Azure static website upload completed.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy prebuilt static frontend to SWA production
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_SWA_DEPLOYMENT_TOKEN }}
+          action: upload
+          app_location: out
+          api_location: ''
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+          production_branch: main
+      - name: Record deployment
+        run: echo 'Azure Static Web Apps shared release deployed without rebuilding.' >> "$GITHUB_STEP_SUMMARY"

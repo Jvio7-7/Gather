@@ -4,7 +4,7 @@ Gather's evaluation suite covers application logic, cross-cloud behavior, load a
 
 ## Final resilience verification
 
-`final-failover.ps1` validates a single controlled outage per direction in the current Gather deployment. It checks both DNS routing planes, health monitoring, failover, failback and recovery of a synthetic user created during the outage, without calling manual reconciliation.
+`final-failover.ps1` validates a single controlled backend outage per direction in the Gather deployment. It checks both DNS routing planes, health monitoring, failover, failback and recovery of a synthetic user created during the outage, without calling manual reconciliation.
 
 **Run only in an isolated test environment.** The Azure scenario stops the Function App. The AWS scenario temporarily throttles the health and user-replication Lambda functions. Confirm the target account, hard-coded deployment identifiers and credentials before execution. The script attempts to restore the original service state in `finally`; do not interrupt it during an outage, and restore services manually if restoration fails.
 
@@ -16,6 +16,18 @@ From the repository root, after reviewing and unblocking the downloaded script i
 ```
 
 Run one direction at a time, after both clouds are healthy. Both scenarios reported `FINAL PASS` in the 2026-11-29 deployment logs. This is functional evidence, not a measurement of a complete cloud or region outage.
+
+## Frontend release verification
+
+The main CI workflow downloads one static export artifact in both frontend CD jobs. After both deployments complete, `scripts/verify_frontend_release.py` checks the two direct endpoints with the shared `www` hostname (including TLS), comparing exported page indexes, Next.js static assets and navigation payloads against the original artifact. It retries mismatches during deployment propagation and fails the job if they persist. It makes only public HTTPS GET requests and does not mutate DNS or databases.
+
+For a local verification with the exact export deployed to both clouds (not a separately rebuilt version), run:
+
+```powershell
+python scripts/verify_frontend_release.py --root out --public-host www.gather-up.ca --aws-host d3nzov0whmpkee.cloudfront.net --azure-host happy-flower-084b58b00.5.azurestaticapps.net
+```
+
+This is distinct from a frontend failover/failback trial. The December 6 steady-state DNS and HTTPS checks passed; they do not establish how the frontend behaves during an actual outage.
 
 ## Other evaluation tools
 

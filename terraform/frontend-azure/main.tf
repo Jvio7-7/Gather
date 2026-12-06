@@ -41,5 +41,5 @@ resource "azurerm_storage_account" "frontend" {
   }
 }
 
-# The alternate frontend uses the Storage static website's native HTTPS endpoint.
-# No CDN or automatic frontend failover is configured for this deployment.
+# Retained legacy static website. The public Azure frontend is Static Web Apps
+# (static-web-app.tf), with shared-host routing owned by terraform/global.
